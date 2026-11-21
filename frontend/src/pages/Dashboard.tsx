@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
-import { AlertTriangle, Activity, ShieldAlert, ChevronDown, Newspaper, Share2, Gauge } from 'lucide-react'
+import { AlertTriangle, Activity, ShieldAlert, ChevronDown, Newspaper, Share2, Gauge, SlidersHorizontal } from 'lucide-react'
 import {
   dashboardApi,
   discoveryApi,
@@ -35,6 +35,8 @@ import MarketCloudMap from '@/components/MarketCloudMap'
 import { HoldingAnnouncementsCard, PortfolioCalendarCard } from '@/components/PortfolioEventCards'
 import { formatNumber } from '@/i18n/format'
 import { marketSignTextClass } from '@/lib/market-colors'
+import type { DashboardSectionId } from '@/lib/dashboard-sections'
+import { useDashboardSections } from '@/hooks/use-dashboard-sections'
 import { useLocalStorage } from '@/lib/utils'
 
 // 弹窗和图片生成代码只在用户打开时下载，不参与首页首屏加载。
@@ -328,6 +330,11 @@ export default function DashboardPage() {
   const [marketMap, setMarketMap] = useState<MarketMapSnapshot | null>(null)
   const [marketMapError, setMarketMapError] = useState(false)
   const [autoRefresh, setAutoRefresh] = useLocalStorage('panwatch_dashboard_autoRefresh', true)
+  const { visible: visibleSections } = useDashboardSections()
+  const showsSection = useCallback(
+    (id: DashboardSectionId) => visibleSections.has(id),
+    [visibleSections],
+  )
   const [monitorSnapshot, setMonitorSnapshot] = useState<DashboardMonitorStock[]>([])
   const [diag, setDiag] = useState<PortfolioDiagnostics | null>(null)
   const [bench, setBench] = useState<PortfolioBenchmark | null>(null)
@@ -644,6 +651,15 @@ export default function DashboardPage() {
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <button
+            type="button"
+            onClick={() => navigate('/settings#sec-home-sections')}
+            className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"
+            title={dashboardT('dashboard.configureSections')}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            {dashboardT('dashboard.configureSections')}
+          </button>
           {refreshedAt && <span className="text-muted-foreground">{formatHeaderTime(refreshedAt, dashboardT)}</span>}
           {marketStatus.map((m) => (
             <span key={m.code} className="inline-flex items-center gap-1.5 rounded-full bg-accent/40 px-2 py-0.5">
@@ -655,6 +671,7 @@ export default function DashboardPage() {
       </div>
 
       {/* 组合速览条:今日盈亏 hero + 累计浮盈 + 60日超额 + 仓位% + mini 净值走势 */}
+      {showsSection('portfolio') && (
       <div className="card mb-3 p-4">
         {!hasHoldings ? (
           <div className="py-4 text-center text-[12px] text-muted-foreground">
@@ -699,8 +716,10 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* 指数走势 pills */}
+      {showsSection('indices') && (
       <div className="mb-3 grid grid-cols-2 gap-1.5 md:grid-cols-4 lg:grid-cols-7">
         {indices.map((ix) => (
           <div key={`${ix.market}:${ix.symbol}`} className="card-subtle relative p-1.5 md:p-2">
@@ -723,8 +742,10 @@ export default function DashboardPage() {
           </div>
         ))}
       </div>
+      )}
 
       {/* 大宗商品 / 宏观行情 */}
+      {showsSection('commodities') && (
       <div className="mb-3 grid grid-cols-2 gap-1.5 md:grid-cols-4 lg:grid-cols-7">
         {commodities.map((cm) => (
           <div key={cm.symbol} className="card-subtle relative p-1.5 md:p-2">
@@ -742,37 +763,45 @@ export default function DashboardPage() {
           </div>
         ))}
       </div>
+      )}
 
       {/* A股恐贪指数：百分位 0–100 情绪温度，紧贴云图上方作为情绪背景 */}
-      <FearGreedCard data={fearGreed} error={fearGreedError} titleKey="dashboard.fearGreed.title" />
+      {showsSection('fearGreed') && (
+        <FearGreedCard data={fearGreed} error={fearGreedError} titleKey="dashboard.fearGreed.title" />
+      )}
 
       {/* 高股息防御三巨头做头观察 */}
-      <DefensiveTopCard
-        data={defensiveTop}
-        error={defensiveTopError}
-        onSelect={(symbol, name) => openStock(symbol, 'CN', name)}
-      />
+      {showsSection('defensiveTop') && (
+        <DefensiveTopCard
+          data={defensiveTop}
+          error={defensiveTopError}
+          onSelect={(symbol, name) => openStock(symbol, 'CN', name)}
+        />
+      )}
 
       {/* 大盘云图:面积=总市值，颜色=涨跌幅，按东财二级行业分组 */}
-      <MarketCloudMap
-        data={marketMap}
-        loading={loading}
-        error={marketMapError}
-        onSelectStock={(symbol, market, name) => openStock(symbol, market, name)}
-      />
+      {showsSection('marketMap') && (
+        <MarketCloudMap
+          data={marketMap}
+          loading={loading}
+          error={marketMapError}
+          onSelectStock={(symbol, market, name) => openStock(symbol, market, name)}
+        />
+      )}
 
       {/* 持仓公告 + 事件日历 */}
-      {hasHoldings && (
-        <div className="mb-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <HoldingAnnouncementsCard names={holdingNames} ready={portfolioSummary !== null} />
-          <PortfolioCalendarCard />
+      {hasHoldings && (showsSection('announcements') || showsSection('calendar')) && (
+        <div className={`mb-3 grid grid-cols-1 gap-3 ${showsSection('announcements') && showsSection('calendar') ? 'lg:grid-cols-2' : ''}`}>
+          {showsSection('announcements') && <HoldingAnnouncementsCard names={holdingNames} ready={portfolioSummary !== null} />}
+          {showsSection('calendar') && <PortfolioCalendarCard />}
         </div>
       )}
 
       {/* 主体:要紧事(7) | 体检(5);简报(整行) */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* 今日要紧事(主角) */}
-        <div className="card p-4 lg:col-span-7">
+        {showsSection('important') && (
+        <div className={`card p-4 ${showsSection('health') ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold">{dashboardT('dashboard.important')}</h2>
@@ -837,9 +866,11 @@ export default function DashboardPage() {
             </div>
           )}
         </div>
+        )}
 
         {/* 组合体检(并入首页) */}
-        <div className="card p-4 lg:col-span-5">
+        {showsSection('health') && (
+        <div className={`card p-4 ${showsSection('important') ? 'lg:col-span-5' : 'lg:col-span-12'}`}>
           <div className="mb-2 flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 text-primary" />
             <h2 className="text-sm font-semibold">{dashboardT('dashboard.health')}</h2>
@@ -1036,9 +1067,10 @@ export default function DashboardPage() {
             </div>
           )}
         </div>
+        )}
 
         {/* 盘前/盘后简报 */}
-        {brief && (brief.title || brief.content) && (
+        {showsSection('brief') && brief && (brief.title || brief.content) && (
           <div className="card p-4 lg:col-span-12">
             <div className="mb-1 flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold">

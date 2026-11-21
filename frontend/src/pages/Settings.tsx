@@ -15,7 +15,10 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@
 import { useToast } from '@panwatch/base-ui/components/ui/toast'
 import { useTranslation } from 'react-i18next'
 import { useMarketColors } from '@/hooks/use-market-colors'
+import { useDashboardSections } from '@/hooks/use-dashboard-sections'
+import HomeSectionsSettings from '@/components/HomeSectionsSettings'
 import type { MarketColorPreference } from '@/lib/market-colors'
+import { DASHBOARD_SECTION_IDS } from '@/lib/dashboard-sections'
 import { browserTimezone } from '@panwatch/base-ui'
 
 interface Setting {
@@ -185,6 +188,30 @@ export default function SettingsPage() {
   const confirmAction = useConfirm()
   const configT = t as unknown as (key: string, options?: Record<string, unknown>) => string
   const { preference: marketColorPreference, setPreference: setMarketColorPreference } = useMarketColors()
+  const {
+    visible: visibleHomeSections,
+    toggle: toggleHomeSection,
+    showAll: showAllHomeSections,
+  } = useDashboardSections()
+
+  // 首页“配置”入口通过 #sec-home-sections 直达；页面已挂载时也响应 hash 变化。
+  useEffect(() => {
+    let timer: number | undefined
+    const scrollToHash = () => {
+      const id = window.location.hash.replace('#', '')
+      if (!id) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 80)
+    }
+    scrollToHash()
+    window.addEventListener('hashchange', scrollToHash)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('hashchange', scrollToHash)
+    }
+  }, [])
   const [settings, setSettings] = useState<Setting[]>([])
   const [services, setServices] = useState<AIService[]>([])
   const [channels, setChannels] = useState<NotifyChannel[]>([])
@@ -707,6 +734,7 @@ export default function SettingsPage() {
     { id: 'sec-notify', label: configT('configuration:settingsPage.nav.notifications'), hint: `${enabledChannels.length}/${channels.length} ${configT('configuration:settingsPage.hero.channelsEnabled')}` },
     { id: 'sec-system', label: configT('configuration:settingsPage.nav.system'), hint: health?.timezone ? `TZ ${health.timezone}` : undefined },
     { id: 'sec-appearance', label: configT('configuration:settingsPage.nav.appearance') },
+    { id: 'sec-home-sections', label: configT('configuration:settingsPage.nav.home'), hint: `${visibleHomeSections.size}/${DASHBOARD_SECTION_IDS.length}` },
     { id: 'sec-pat', label: configT('configuration:settingsPage.nav.pat') },
   ]
 
@@ -1110,6 +1138,14 @@ export default function SettingsPage() {
 
         {/* MCP 访问令牌 */}
         <PatSection className="lg:col-span-7" />
+
+        {/* 首页板块 */}
+        <HomeSectionsSettings
+          className="lg:col-span-12"
+          visible={visibleHomeSections}
+          onToggle={toggleHomeSection}
+          onShowAll={showAllHomeSections}
+        />
 
       </div>
 
