@@ -2107,4 +2107,74 @@ describe('ETF share tracker page', () => {
     )
     expect(await screen.findByText(/历史数据补齐中（41\/90 个交易日）/)).toBeTruthy()
   })
+
+  it('refreshes every available tab in one click', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getByRole('button', { name: '刷新全部' }))
+
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some((call) =>
+            String(call[0]).includes('/refresh?group=hydropower'),
+          ),
+      ).toBe(true),
+    )
+
+    const calls = vi.mocked(fetchAPI).mock.calls.map((call) => String(call[0]))
+    for (const group of catalog.groups.filter((item) => item.available)) {
+      if (group.id === 'usCompare') {
+        expect(
+          calls.some(
+            (path) => path.includes('/us-compare') && path.includes('refresh=1'),
+          ),
+        ).toBe(true)
+        continue
+      }
+      expect(
+        calls.some((path) =>
+          path.includes(`/refresh?group=${group.id}&days=90`),
+        ),
+      ).toBe(true)
+    }
+    expect(calls.some((path) => path.includes('group=plannedDemo'))).toBe(false)
+  })
+
+  it('keeps refreshing the remaining tabs when one group fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(fetchAPI).mockImplementation(((path: string) => {
+      if (path === '/etf-shares/catalog') return Promise.resolve(catalog)
+      if (path.includes('/refresh?group=margin')) {
+        return Promise.reject(new Error('margin refresh failed'))
+      }
+      if (path.includes('/us-compare')) return Promise.resolve(usComparePayload)
+      if (path.includes('/refresh')) return Promise.resolve(hs300Curve)
+      return Promise.resolve(hs300Curve)
+    }) as never)
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getByRole('button', { name: '刷新全部' }))
+
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some((call) =>
+            String(call[0]).includes('/refresh?group=hydropower'),
+          ),
+      ).toBe(true),
+    )
+    expect(
+      vi
+        .mocked(fetchAPI)
+        .mock.calls.some((call) =>
+          String(call[0]).includes('/refresh?group=globalCoal'),
+        ),
+    ).toBe(true)
+  })
 })

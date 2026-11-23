@@ -465,6 +465,13 @@ const DETAIL_WIDTH = 560
 const DETAIL_HEIGHT = 230
 const DETAIL_PADDING = { top: 18, right: 16, bottom: 28, left: 52 }
 const POLL_INTERVAL_MS = 1200
+const FULL_HISTORY_GROUP_IDS = new Set([
+  'coalPrice',
+  'coalLtc',
+  'coalMonthly',
+  'coalPowerProfit',
+  'aluminumInventory',
+])
 
 interface ChartSeries {
   code: string
@@ -6961,7 +6968,7 @@ function DividendYieldDashboard({ data }: { data: MetricsPayload }) {
   )
 }
 
-function UsCompareDashboard() {
+function UsCompareDashboard({ refreshSignal = 0 }: { refreshSignal?: number }) {
   const { t } = useTranslation('configuration')
   const { toast } = useToast()
   const [range, setRange] = useState<'ytd' | '1y' | '3y'>('ytd')
@@ -6970,6 +6977,13 @@ function UsCompareDashboard() {
   const [data, setData] = useState<ComparePayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [reloadToken, setReloadToken] = useState(0)
+  const handledSignal = useRef(0)
+
+  useEffect(() => {
+    if (refreshSignal <= handledSignal.current) return
+    handledSignal.current = refreshSignal
+    setReloadToken((current) => current + 1)
+  }, [refreshSignal])
 
   useEffect(() => {
     let cancelled = false
@@ -7396,6 +7410,12 @@ function EtfSharesPage() {
   const [hiddenCodes, setHiddenCodes] = useState<string[]>([])
   const [focusedCode, setFocusedCode] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
+  const [refreshingAll, setRefreshingAll] = useState(false)
+  const [refreshAllProgress, setRefreshAllProgress] = useState<{
+    done: number
+    total: number
+  } | null>(null)
+  const [usCompareRefreshSignal, setUsCompareRefreshSignal] = useState(0)
   const refreshIntent = useRef(false)
 
   const groupLabel = useCallback(
@@ -7455,12 +7475,7 @@ function EtfSharesPage() {
     setCurve(null)
 
     const run = async (action: 'curve' | 'refresh') => {
-      const full =
-        groupId === 'coalPrice' ||
-        groupId === 'coalLtc' ||
-        groupId === 'coalMonthly' ||
-        groupId === 'coalPowerProfit' ||
-        groupId === 'aluminumInventory'
+      const full = FULL_HISTORY_GROUP_IDS.has(groupId)
       try {
         const data =
           action === 'refresh'
@@ -7826,6 +7841,54 @@ function EtfSharesPage() {
     setReloadToken((current) => current + 1)
   }
 
+  const refreshAll = async () => {
+    if (refreshingAll) return
+    const targets = groups.filter((group) => group.available !== false)
+    if (targets.length === 0) return
+    setRefreshingAll(true)
+    setRefreshAllProgress({ done: 0, total: targets.length })
+    const failed: string[] = []
+    let done = 0
+    for (const group of targets) {
+      try {
+        if (group.id === 'usCompare') {
+          if (groupId === 'usCompare') {
+            setUsCompareRefreshSignal((current) => current + 1)
+          } else {
+            await etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true)
+          }
+        } else {
+          await etfSharesApi.refresh(
+            group.id,
+            days,
+            FULL_HISTORY_GROUP_IDS.has(group.id),
+          )
+        }
+      } catch {
+        failed.push(groupLabel(group))
+      }
+      done += 1
+      setRefreshAllProgress({ done, total: targets.length })
+    }
+    setRefreshingAll(false)
+    setRefreshAllProgress(null)
+    if (failed.length > 0) {
+      toast(
+        t('etfShares.refreshAllPartial', {
+          done: targets.length - failed.length,
+          failed: failed.join(', '),
+        }),
+        'error',
+      )
+    } else {
+      toast(t('etfShares.refreshAllDone', { count: targets.length }), 'success')
+    }
+    if (groupId !== 'usCompare') {
+      refreshIntent.current = false
+      setReloadToken((current) => current + 1)
+    }
+  }
+
   const handleCoalChanged = () => {
     refreshIntent.current = false
     setReloadToken((current) => current + 1)
@@ -7930,9 +7993,10 @@ function EtfSharesPage() {
               )}
             </div>
           </div>
-          {activeGroup?.available !== false && !isUsCompareGroup && (
+          {activeGroup?.available !== false && (
             <div className="flex items-center gap-2">
-              {!isCoalGroup &&
+              {!isUsCompareGroup &&
+                !isCoalGroup &&
                 !isCoalLtcGroup &&
                 !isCoalMonthlyGroup &&
                 !isCoalPowerProfitGroup &&
@@ -7947,6 +8011,7 @@ function EtfSharesPage() {
                 <Select
                   value={String(days)}
                   onValueChange={(value) => setDays(Number(value))}
+                  disabled={refreshingAll}
                 >
                   <SelectTrigger
                     className="h-8 w-[190px] text-[12px]"
@@ -7963,9 +8028,32 @@ function EtfSharesPage() {
                   </SelectContent>
                 </Select>
               )}
-              <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                {t('etfShares.refresh')}
+              {!isUsCompareGroup && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={refresh}
+                  disabled={loading || refreshingAll}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  {t('etfShares.refresh')}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshAll()}
+                disabled={refreshingAll || loading}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingAll ? 'animate-spin' : ''}`}
+                />
+                {refreshAllProgress
+                  ? t('etfShares.refreshingAll', {
+                      done: refreshAllProgress.done,
+                      total: refreshAllProgress.total,
+                    })
+                  : t('etfShares.refreshAll')}
               </Button>
             </div>
           )}
@@ -8032,7 +8120,7 @@ function EtfSharesPage() {
           {activeGroup && !activeGroup.available ? (
             <PlannedGroup group={activeGroup} label={groupLabel(activeGroup)} />
           ) : isUsCompareGroup ? (
-            <UsCompareDashboard />
+            <UsCompareDashboard refreshSignal={usCompareRefreshSignal} />
           ) : loading ? (
             <section className="card flex h-[320px] items-center justify-center gap-2 text-[13px] text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
