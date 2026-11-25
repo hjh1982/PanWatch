@@ -164,7 +164,7 @@ GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="margin",
         label="融资融券",
-        category="broad",
+        category="market",
         accent="#0ea5a4",
     ),
     GroupDef(
@@ -224,7 +224,7 @@ GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="dividendYield",
         label="A股股息率",
-        category="other",
+        category="market",
         accent="#ca8a04",
     ),
     GroupDef(

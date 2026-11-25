@@ -594,6 +594,7 @@ export const configuration = {
       noData: 'The data source returned no share data. Refresh and try again.',
     },
     categories: {
+      market: 'Market',
       broad: 'Index ETF',
       coal: 'Coal',
       aluminum: 'Aluminum',

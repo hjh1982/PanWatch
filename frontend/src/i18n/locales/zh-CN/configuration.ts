@@ -591,6 +591,7 @@ export const configuration = {
       noData: '数据源暂时没有返回份额数据，请稍后刷新。',
     },
     categories: {
+      market: '市场',
       broad: '指数 ETF',
       coal: '煤炭',
       aluminum: '电解铝',

@@ -101,7 +101,7 @@ const catalog = {
     {
       id: 'margin',
       label: '融资融券',
-      category: 'broad',
+      category: 'market',
       available: true,
       accent: '#0ea5a4',
       funds: [],
@@ -173,7 +173,7 @@ const catalog = {
     {
       id: 'dividendYield',
       label: 'A股股息率',
-      category: 'other',
+      category: 'market',
       available: true,
       accent: '#ca8a04',
       funds: [],

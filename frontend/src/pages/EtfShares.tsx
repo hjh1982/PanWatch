@@ -37,7 +37,15 @@ interface FundMeta {
   name: string
 }
 
-const CATEGORY_ORDER = ['broad', 'coal', 'aluminum', 'power', 'hog', 'other'] as const
+const CATEGORY_ORDER = [
+  'market',
+  'broad',
+  'coal',
+  'aluminum',
+  'power',
+  'hog',
+  'other',
+] as const
 type GroupCategory = (typeof CATEGORY_ORDER)[number]
 
 interface GroupMeta {
@@ -7431,17 +7439,19 @@ function EtfSharesPage() {
   )
 
   const categoryLabel = (category: GroupMeta['category']) =>
-    category === 'broad'
-      ? t('etfShares.categories.broad')
-      : category === 'coal'
-        ? t('etfShares.categories.coal')
-        : category === 'aluminum'
-          ? t('etfShares.categories.aluminum')
-          : category === 'power'
-            ? t('etfShares.categories.power')
-            : category === 'hog'
-              ? t('etfShares.categories.hog')
-              : t('etfShares.categories.other')
+    category === 'market'
+      ? t('etfShares.categories.market')
+      : category === 'broad'
+        ? t('etfShares.categories.broad')
+        : category === 'coal'
+          ? t('etfShares.categories.coal')
+          : category === 'aluminum'
+            ? t('etfShares.categories.aluminum')
+            : category === 'power'
+              ? t('etfShares.categories.power')
+              : category === 'hog'
+                ? t('etfShares.categories.hog')
+                : t('etfShares.categories.other')
 
   useEffect(() => {
     let cancelled = false

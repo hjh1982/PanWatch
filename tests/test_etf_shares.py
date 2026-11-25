@@ -366,7 +366,7 @@ def test_目录返回完整页签结构():
     assert groups["cyb50"]["available"] is True
     assert groups["kc50"]["available"] is True
     assert groups["margin"]["available"] is True
-    assert groups["margin"]["category"] == "broad"
+    assert groups["margin"]["category"] == "market"
     assert groups["margin"]["funds"] == []
     assert groups["usCompare"]["available"] is True
     assert groups["usCompare"]["category"] == "broad"
@@ -389,7 +389,7 @@ def test_目录返回完整页签结构():
     assert groups["usM2Gold"]["category"] == "other"
     assert groups["usM2Gold"]["funds"] == []
     assert groups["dividendYield"]["available"] is True
-    assert groups["dividendYield"]["category"] == "other"
+    assert groups["dividendYield"]["category"] == "market"
     assert groups["dividendYield"]["funds"] == []
     assert groups["aluminum"]["available"] is True
     assert groups["aluminum"]["category"] == "aluminum"
