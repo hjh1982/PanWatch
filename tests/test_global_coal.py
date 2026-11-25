@@ -135,7 +135,7 @@ def test_目录包含全球煤炭分组():
     group = next(item for item in catalog["groups"] if item["id"] == "globalCoal")
 
     assert group["label"] == "全球主要煤炭价格"
-    assert group["category"] == "commodity"
+    assert group["category"] == "coal"
     assert group["available"] is True
 
 

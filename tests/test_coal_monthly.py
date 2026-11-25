@@ -324,11 +324,11 @@ def test_目录包含煤炭月度分组():
     group = groups["coalMonthly"]
     assert group["label"] == "煤炭产量·吨煤利润"
     assert group["available"] is True
-    assert group["category"] == "commodity"
+    assert group["category"] == "coal"
     power = groups["coalPowerProfit"]
     assert power["label"] == "煤炭·电力利润"
     assert power["available"] is True
-    assert power["category"] == "commodity"
+    assert power["category"] == "coal"
 
 
 def test_路由分发到煤炭月度服务(api_client):

@@ -372,44 +372,44 @@ def test_目录返回完整页签结构():
     assert groups["usCompare"]["category"] == "broad"
     assert groups["usCompare"]["funds"] == []
     assert groups["coalPrice"]["available"] is True
-    assert groups["coalPrice"]["category"] == "commodity"
+    assert groups["coalPrice"]["category"] == "coal"
     assert groups["coalPrice"]["funds"] == []
     assert groups["coalMonthly"]["available"] is True
-    assert groups["coalMonthly"]["category"] == "commodity"
+    assert groups["coalMonthly"]["category"] == "coal"
     assert groups["coalMonthly"]["funds"] == []
     assert groups["coalPowerProfit"]["available"] is True
-    assert groups["coalPowerProfit"]["category"] == "commodity"
+    assert groups["coalPowerProfit"]["category"] == "coal"
     assert groups["coalPowerProfit"]["funds"] == []
     assert groups["globalCoal"]["available"] is True
-    assert groups["globalCoal"]["category"] == "commodity"
+    assert groups["globalCoal"]["category"] == "coal"
     assert groups["autoSales"]["available"] is True
-    assert groups["autoSales"]["category"] == "industry"
+    assert groups["autoSales"]["category"] == "other"
     assert groups["autoSales"]["funds"] == []
     assert groups["usM2Gold"]["available"] is True
-    assert groups["usM2Gold"]["category"] == "macro"
+    assert groups["usM2Gold"]["category"] == "other"
     assert groups["usM2Gold"]["funds"] == []
     assert groups["dividendYield"]["available"] is True
-    assert groups["dividendYield"]["category"] == "macro"
+    assert groups["dividendYield"]["category"] == "other"
     assert groups["dividendYield"]["funds"] == []
     assert groups["aluminum"]["available"] is True
-    assert groups["aluminum"]["category"] == "commodity"
+    assert groups["aluminum"]["category"] == "aluminum"
     assert groups["aluminum"]["funds"] == []
     assert groups["aluminumInventory"]["available"] is True
-    assert groups["aluminumInventory"]["category"] == "commodity"
+    assert groups["aluminumInventory"]["category"] == "aluminum"
     assert groups["goldReserves"]["available"] is True
-    assert groups["goldReserves"]["category"] == "commodity"
+    assert groups["goldReserves"]["category"] == "other"
     assert groups["goldReserves"]["funds"] == []
     assert groups["scfi"]["available"] is True
-    assert groups["scfi"]["category"] == "commodity"
+    assert groups["scfi"]["category"] == "other"
     assert groups["scfi"]["funds"] == []
     assert groups["hydropower"]["available"] is True
-    assert groups["hydropower"]["category"] == "commodity"
+    assert groups["hydropower"]["category"] == "power"
     assert groups["hydropower"]["funds"] == []
     assert groups["threeGorges"]["available"] is True
-    assert groups["threeGorges"]["category"] == "commodity"
+    assert groups["threeGorges"]["category"] == "power"
     assert groups["threeGorges"]["funds"] == []
     assert groups["hogCycle"]["available"] is True
-    assert groups["hogCycle"]["category"] == "commodity"
+    assert groups["hogCycle"]["category"] == "hog"
     assert groups["hogCycle"]["funds"] == []
 
 

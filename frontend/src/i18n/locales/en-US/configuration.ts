@@ -595,9 +595,11 @@ export const configuration = {
     },
     categories: {
       broad: 'Index ETF',
-      commodity: 'Commodities',
-      industry: 'Industry data',
-      macro: 'Macro indicators',
+      coal: 'Coal',
+      aluminum: 'Aluminum',
+      power: 'Power',
+      hog: 'Hogs',
+      other: 'Other',
     },
     groups: {
       hs300: 'CSI 300 ETF',

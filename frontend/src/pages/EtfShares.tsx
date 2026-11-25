@@ -37,10 +37,13 @@ interface FundMeta {
   name: string
 }
 
+const CATEGORY_ORDER = ['broad', 'coal', 'aluminum', 'power', 'hog', 'other'] as const
+type GroupCategory = (typeof CATEGORY_ORDER)[number]
+
 interface GroupMeta {
   id: string
   label: string
-  category: 'broad' | 'commodity' | 'industry' | 'macro'
+  category: GroupCategory
   available: boolean
   accent: string
   funds: FundMeta[]
@@ -7430,11 +7433,15 @@ function EtfSharesPage() {
   const categoryLabel = (category: GroupMeta['category']) =>
     category === 'broad'
       ? t('etfShares.categories.broad')
-      : category === 'industry'
-        ? t('etfShares.categories.industry')
-        : category === 'macro'
-          ? t('etfShares.categories.macro')
-          : t('etfShares.categories.commodity')
+      : category === 'coal'
+        ? t('etfShares.categories.coal')
+        : category === 'aluminum'
+          ? t('etfShares.categories.aluminum')
+          : category === 'power'
+            ? t('etfShares.categories.power')
+            : category === 'hog'
+              ? t('etfShares.categories.hog')
+              : t('etfShares.categories.other')
 
   useEffect(() => {
     let cancelled = false
@@ -7779,7 +7786,7 @@ function EtfSharesPage() {
     isThreeGorgesGroup
       ? t('etfShares.threeGorges.rangeDays', { count: value })
       : t('etfShares.rangeDays', { count: value })
-  const categories = (['broad', 'commodity', 'industry', 'macro'] as const)
+  const categories = CATEGORY_ORDER
     .map((category) => ({
       id: category,
       items: groups.filter((group) => group.category === category),

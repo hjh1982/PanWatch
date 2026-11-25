@@ -592,9 +592,11 @@ export const configuration = {
     },
     categories: {
       broad: '指数 ETF',
-      commodity: '大宗商品',
-      industry: '行业数据',
-      macro: '宏观指标',
+      coal: '煤炭',
+      aluminum: '电解铝',
+      power: '电力',
+      hog: '生猪',
+      other: '其它',
     },
     groups: {
       hs300: '沪深300 ETF',

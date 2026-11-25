@@ -197,7 +197,7 @@ def test_目录包含动力煤长协价分组():
         item["id"]: item for item in catalog_payload()["groups"]
     }["coalLtc"]
     assert group["available"] is True
-    assert group["category"] == "commodity"
+    assert group["category"] == "coal"
     assert group["label"] == "动力煤月度长协价"
 
 

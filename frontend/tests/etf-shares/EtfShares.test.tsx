@@ -109,7 +109,7 @@ const catalog = {
     {
       id: 'coalPrice',
       label: '煤炭价格',
-      category: 'commodity',
+      category: 'coal',
       available: true,
       accent: '#f97316',
       funds: [],
@@ -117,7 +117,7 @@ const catalog = {
     {
       id: 'coalLtc',
       label: '动力煤月度长协价',
-      category: 'commodity',
+      category: 'coal',
       available: true,
       accent: '#9a3412',
       funds: [],
@@ -125,7 +125,7 @@ const catalog = {
     {
       id: 'aluminum',
       label: '电解铝·氧化铝',
-      category: 'commodity',
+      category: 'aluminum',
       available: true,
       accent: '#f97316',
       funds: [],
@@ -133,7 +133,7 @@ const catalog = {
     {
       id: 'aluminumInventory',
       label: '铝锭库存',
-      category: 'commodity',
+      category: 'aluminum',
       available: true,
       accent: '#f59e0b',
       funds: [],
@@ -141,7 +141,7 @@ const catalog = {
     {
       id: 'threeGorges',
       label: '三峡水库水位',
-      category: 'commodity',
+      category: 'power',
       available: true,
       accent: '#22c55e',
       funds: [],
@@ -149,7 +149,7 @@ const catalog = {
     {
       id: 'globalCoal',
       label: '全球主要煤炭价格',
-      category: 'commodity',
+      category: 'coal',
       available: true,
       accent: '#1d4ed8',
       funds: [],
@@ -157,7 +157,7 @@ const catalog = {
     {
       id: 'autoSales',
       label: '中国乘用车产销',
-      category: 'industry',
+      category: 'other',
       available: true,
       accent: '#0ea5e9',
       funds: [],
@@ -165,7 +165,7 @@ const catalog = {
     {
       id: 'usM2Gold',
       label: '美国 M2 vs 黄金',
-      category: 'macro',
+      category: 'other',
       available: true,
       accent: '#b45309',
       funds: [],
@@ -173,7 +173,7 @@ const catalog = {
     {
       id: 'dividendYield',
       label: 'A股股息率',
-      category: 'macro',
+      category: 'other',
       available: true,
       accent: '#ca8a04',
       funds: [],
@@ -189,7 +189,7 @@ const catalog = {
     {
       id: 'goldReserves',
       label: '黄金储备',
-      category: 'commodity',
+      category: 'other',
       available: true,
       accent: '#eab308',
       funds: [],
@@ -197,7 +197,7 @@ const catalog = {
     {
       id: 'scfi',
       label: '集运运价 SCFI',
-      category: 'commodity',
+      category: 'other',
       available: true,
       accent: '#14b8a6',
       funds: [],
@@ -205,7 +205,7 @@ const catalog = {
     {
       id: 'hydropower',
       label: '长电来水发电',
-      category: 'commodity',
+      category: 'power',
       available: true,
       accent: '#0ea5e9',
       funds: [],
@@ -213,7 +213,7 @@ const catalog = {
     {
       id: 'plannedDemo',
       label: '待接入示例',
-      category: 'industry',
+      category: 'other',
       available: false,
       accent: '#94a3b8',
       funds: [],
