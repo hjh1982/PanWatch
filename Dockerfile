@@ -27,10 +27,6 @@ FROM python:3.11-slim-bookworm AS python-builder
 
 WORKDIR /app
 
-# Git 只用于构建 TradingAgents，不带入最终镜像及其 Perl 依赖。
-RUN apt-get update && apt-get install -y --no-install-recommends git \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY requirements-runtime.txt ./
 COPY packages/ ./packages/
 

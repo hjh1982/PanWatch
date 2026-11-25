@@ -480,9 +480,9 @@ class TradingAgentsAgent(BaseAgent):
             from tradingagents.graph.trading_graph import TradingAgentsGraph  # noqa: F401
         except ImportError as e:
             return False, (
-                "tradingagents 未安装。运行 `pip install -r requirements.txt` "
-                "(或单独 `pip install \"tradingagents @ git+https://github.com/TauricResearch/TradingAgents.git\"`)。"
-                "公司代理下若失败,临时 `env -u HTTP_PROXY -u HTTPS_PROXY pip install -r requirements.txt`。"
+                "tradingagents 未安装（可选依赖，PanWatch 默认不拉取）。如需深度分析，"
+                "手动执行 `pip install \"tradingagents @ git+https://github.com/"
+                "TauricResearch/TradingAgents.git@v0.5.0\"` 后重启服务。"
                 f"原始错误: {e}"
             )
         except Exception as e:
