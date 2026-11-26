@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useRef } from 'react'
 import { Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom'
-import { TrendingUp, Bot, ScrollText, Settings, List, Database, Clock, LayoutDashboard, Github, BellRing, Sparkles, Activity, ClipboardCheck, MessageCircle, AreaChart } from 'lucide-react'
+import { TrendingUp, Bot, ScrollText, Settings, List, Database, Clock, LayoutDashboard, Github, BellRing, Sparkles, Activity, ClipboardCheck, MessageCircle, AreaChart, Newspaper } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
 import { appApi } from '@panwatch/api/app'
 import { fetchAPI, isAuthenticated } from '@panwatch/api/client'
@@ -31,6 +31,7 @@ const {
   PriceAlertsPage,
   PaperTradingPage,
   EvaluationsPage,
+  AnnouncementsPage,
   AssistantPage,
 } = routePages
 
@@ -44,6 +45,7 @@ const NAV_ITEMS: Array<{ to: string; icon: typeof LayoutDashboard; labelKey: Nav
   { to: '/alerts', icon: BellRing, labelKey: 'alerts' },
   { to: '/agents', icon: Bot, labelKey: 'agents' },
   { to: '/evaluations', icon: ClipboardCheck, labelKey: 'evaluations' },
+  { to: '/announcements', icon: Newspaper, labelKey: 'announcements' },
   { to: '/history', icon: Clock, labelKey: 'history' },
   { to: '/datasources', icon: Database, labelKey: 'dataSources' },
   { to: '/settings', icon: Settings, labelKey: 'settings' },
@@ -305,6 +307,7 @@ function App() {
               <Route path="/etf-shares" element={<EtfSharesPage />} />
               <Route path="/agents" element={<AgentsPage />} />
               <Route path="/evaluations" element={<EvaluationsPage />} />
+              <Route path="/announcements" element={<AnnouncementsPage />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/paper-trading" element={<PaperTradingPage />} />
               <Route path="/alerts" element={<PriceAlertsPage />} />

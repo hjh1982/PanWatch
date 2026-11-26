@@ -38,6 +38,7 @@ from src.modules.market.api import (
 )
 from src.modules.paper_trading.api import paper_trading
 from src.modules.portfolio.api import accounts, dashboard, history
+from src.modules.research.announcements import api as announcements_api
 from src.modules.research.api import (
     context,
     evaluations,
@@ -158,6 +159,12 @@ app.include_router(
     recommendations.router,
     prefix="/api/recommendations",
     tags=["recommendations"],
+    dependencies=protected,
+)
+app.include_router(
+    announcements_api.router,
+    prefix="/api/announcements",
+    tags=["announcements"],
     dependencies=protected,
 )
 app.include_router(

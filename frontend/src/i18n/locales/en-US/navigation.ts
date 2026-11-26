@@ -12,6 +12,7 @@ export const navigation = {
     alerts: 'Alerts',
     agents: 'Agents',
     evaluations: 'Evaluation',
+    announcements: 'Announcements',
     history: 'History',
     dataSources: 'Data sources',
     settings: 'Settings',

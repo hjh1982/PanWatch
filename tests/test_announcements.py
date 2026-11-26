@@ -1,0 +1,252 @@
+"""公告分析模块：抓取解析、规则分类、入库幂等、摘要与 AI 解读。"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+import src.platform.persistence.models  # noqa: F401 注册 ORM 模型
+from src.modules.research.announcements import collector, service
+from src.modules.research.announcements.rules import classify
+from src.platform.persistence.database import Base
+
+
+@pytest.fixture
+def db(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'announcements.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    session = sessions()
+    yield session
+    session.close()
+    engine.dispose()
+
+
+def _payload(art_code="AN202611260001", title="关于重大资产重组的进展公告", codes=None):
+    return {
+        "data": {
+            "total_hits": 1,
+            "list": [
+                {
+                    "art_code": art_code,
+                    "title": title,
+                    "notice_date": "2026-11-26 09:30:00",
+                    "codes": codes if codes is not None else [{"stock_code": "600000", "short_name": "浦发银行"}],
+                    "columns": [{"column_name": "重大事项"}],
+                }
+            ],
+        }
+    }
+
+
+def _item(db, **overrides):
+    payload = _payload(**{k: v for k, v in overrides.items() if k in ("art_code", "title", "codes")})
+    item = collector.parse_items(payload)[0]
+    if "notice_date" in overrides:
+        item.notice_date = overrides["notice_date"]
+    return item
+
+
+class TestParsing:
+    def test_multi_codes_and_beijing_time(self):
+        """多代码全部保留，披露时间按北京时间转 UTC"""
+        items = collector.parse_items(
+            _payload(codes=[{"stock_code": "600000", "short_name": "浦发银行"},
+                            {"stock_code": "600001", "short_name": "邯郸钢铁"}])
+        )
+        assert len(items) == 1
+        item = items[0]
+        assert item.symbols == ["600000", "600001"]
+        assert item.names == ["浦发银行", "邯郸钢铁"]
+        assert item.notice_date == datetime(2026, 11, 26, 1, 30)
+        assert item.importance == 3
+        assert item.event_type == "restructuring"
+        assert item.pdf_url.endswith("AN202611260001_1.pdf")
+
+    def test_invalid_items_are_skipped(self):
+        """缺编号/坏时间不进入结果"""
+        payload = {"data": {"list": [
+            {"art_code": "", "title": "缺编号", "notice_date": "2026-11-26"},
+            {"art_code": "X", "title": "坏时间", "notice_date": "not-a-date"},
+        ]}}
+        assert collector.parse_items(payload) == []
+        assert collector.parse_items(None) == []
+
+
+class TestRules:
+    def test_cash_option_and_exclude(self):
+        """要约收购命中，免于要约被排除"""
+        categories, importance, suppressed = classify("关于要约收购报告书的公告")
+        assert "cash_option" in categories
+        assert importance == 3 and not suppressed
+        categories, _, _ = classify("关于免于要约收购的公告")
+        assert "cash_option" not in categories
+
+    def test_routine_suppressed(self):
+        """仅命中例行规则时折叠"""
+        categories, _, suppressed = classify("2026年第一次临时股东大会通知")
+        assert categories == ["routine"]
+        assert suppressed is True
+
+    def test_governance_docs_are_routine(self):
+        """内部制度/投资者关系记录属于例行披露，不因“重大”字样升级"""
+        for title in (
+            "重大事项内部报告制度(2026年11月)",
+            "年报信息披露重大差错责任追究制度",
+            "南网能源:2026年11月25日投资者关系活动记录表",
+        ):
+            categories, importance, suppressed = classify(title)
+            assert categories == ["routine"]
+            assert importance <= 1 and suppressed is True
+        categories, importance, suppressed = classify("关于披露重大资产重组预案暨复牌的提示性公告")
+        assert "restructuring" in categories and importance == 3 and not suppressed
+
+
+class TestStorage:
+    def test_upsert_idempotent_and_preserves_analysis(self, db, monkeypatch):
+        """重复入库不新增，AI 字段不被空值覆盖"""
+        item = _item(db)
+        assert service.upsert_items(db, [item]) == {"fetched": 1, "inserted": 1, "updated": 0}
+        record = db.get(service.AnnouncementRecord, item.art_code)
+        record.summary = "已解读"
+        record.tone = "利好"
+        db.commit()
+
+        assert service.upsert_items(db, [item])["inserted"] == 0
+        record = db.get(service.AnnouncementRecord, item.art_code)
+        assert record.summary == "已解读"
+        assert record.tone == "利好"
+        assert db.query(service.AnnouncementRecord).count() == 1
+
+    def test_query_filters(self, db):
+        """列表按代码/分类/关键词过滤，count 同步"""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        a1 = _item(db, art_code="A1", title="关于股东增持公司股份的公告", codes=[{"stock_code": "600000", "short_name": "A"}])
+        a2 = _item(db, art_code="A2", title="2026年第一次临时股东大会通知", codes=[{"stock_code": "600001", "short_name": "B"}])
+        for item in (a1, a2):
+            item.notice_date = now - timedelta(hours=1)
+        service.upsert_items(db, [a1, a2])
+
+        result = service.query_records(db, days=1)
+        assert result["total"] == 1  # 例行公告默认隐藏
+        assert result["items"][0]["art_code"] == "A1"
+        assert service.query_records(db, days=1, include_suppressed=True)["total"] == 2
+        assert service.query_records(db, days=1, symbols=["600000"])["total"] == 1
+        assert service.query_records(db, days=1, categories=["increase"])["total"] == 1
+        assert service.query_records(db, days=1, keyword="增持")["total"] == 1
+        assert service.query_records(db, days=1, keyword="600001", include_suppressed=True)["total"] == 1
+
+        a3 = _item(db, art_code="A3", title="关于获得政府补助的公告", codes=[{"stock_code": "600002", "short_name": "C"}])
+        a3.notice_date = now - timedelta(minutes=5)
+        service.upsert_items(db, [a3])
+        record = db.get(service.AnnouncementRecord, "A3")
+        record.importance = 1
+        record.suppressed = False
+        db.commit()
+
+        assert service.query_records(db, days=1)["items"][0]["art_code"] == "A1"
+        assert service.query_records(db, days=1, include_suppressed=True)["items"][0]["art_code"] == "A3"
+
+    def test_stats_and_digest(self, db, monkeypatch):
+        """统计与摘要分区（持仓优先、例行折叠）"""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        held = _item(db, art_code="H1", title="关于股东增持公司股份的公告",
+                     codes=[{"stock_code": "600000", "short_name": "浦发银行"}])
+        watched = _item(db, art_code="W1", title="业绩预告",
+                        codes=[{"stock_code": "000001", "short_name": "平安银行"}])
+        big = _item(db, art_code="I1", title="重大资产重组进展",
+                    codes=[{"stock_code": "600004", "short_name": "白云机场"}])
+        routine = _item(db, art_code="R1", title="2026年第一次临时股东大会通知",
+                        codes=[{"stock_code": "600000", "short_name": "浦发银行"}])
+        for item in (held, watched, big, routine):
+            item.notice_date = now - timedelta(hours=1)
+        service.upsert_items(db, [held, watched, big, routine])
+        monkeypatch.setattr(service, "portfolio_symbols", lambda _db: {"holdings": ["600000"], "watch": ["600000", "000001"]})
+
+        data = service.stats(db, days=1)
+        assert data["total"] == 3 and data["routine"] == 1 and data["important"] == 2
+
+        digest = service.build_digest(db, days=1)
+        keys = [section["key"] for section in digest["sections"]]
+        assert keys[0] == "holdings" and "watchlist" in keys and "important" in keys
+        assert digest["routine"] == 1
+        text = service.render_text(digest)
+        assert "持仓公告" in text and "浦发银行(600000)" in text
+
+    def test_push_digest_uses_enabled_default_channel(self, db, monkeypatch):
+        """推送只走启用且默认的渠道，正文含摘要标题"""
+        item = _item(db)
+        item.notice_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+        service.upsert_items(db, [item])
+        db.add(service.NotifyChannel(name="bark", type="bark", config={"device_key": "k"}, enabled=True, is_default=True))
+        db.add(service.NotifyChannel(name="off", type="bark", config={"device_key": "x"}, enabled=False, is_default=True))
+        db.commit()
+
+        sent = {}
+
+        class FakeManager:
+            def add_channel(self, channel_type, config):
+                sent.setdefault("channels", []).append((channel_type, config))
+
+            async def notify_with_result(self, title, content):
+                sent["title"], sent["content"] = title, content
+                return {"success": True}
+
+        monkeypatch.setattr(service, "NotifierManager", FakeManager)
+        result = asyncio.run(service.push_digest(db, days=1))
+        assert result["channels"] == 1
+        assert sent["channels"] == [("bark", {"device_key": "k"})]
+        assert "公告摘要" in sent["title"]
+        assert "关于重大资产重组的进展公告" in sent["content"]
+
+    def test_push_digest_without_channel(self, db):
+        result = asyncio.run(service.push_digest(db, days=1))
+        assert result["channels"] == 0
+        assert result["result"]["success"] is False
+
+
+class TestAnalysis:
+    def test_parse_llm_json_variants(self):
+        """兼容代码围栏与前后说明"""
+        assert service.parse_llm_json('```json\n{"tone": "利好"}\n```') == {"tone": "利好"}
+        assert service.parse_llm_json('说明：{"tone": "利空"} 完') == {"tone": "利空"}
+        assert service.parse_llm_json("没有 JSON") is None
+
+    def test_analyze_record_applies_llm_result(self, db, monkeypatch):
+        """单条解读补全文并写入 AI 结果"""
+        item = _item(db)
+        service.upsert_items(db, [item])
+        monkeypatch.setattr(service, "fetch_fulltext", lambda art_code: "公告正文内容")
+
+        class FakeClient:
+            used_model_label = "fake/model"
+
+            async def chat(self, system_prompt, user_content, temperature=0.2):
+                assert "公告正文内容" in user_content
+                return '{"tone": "利好", "importance": 3, "category": "重组", "summary": "重组推进", "impact": "偏正面"}'
+
+        result = asyncio.run(service.analyze_record(db, item.art_code, FakeClient()))
+        assert result["tone"] == "利好"
+        assert result["summary"] == "重组推进"
+        assert result["analyzed"] is True
+        record = db.get(service.AnnouncementRecord, item.art_code)
+        assert record.fulltext == "公告正文内容"
+        assert "重组" in record.categories
+        assert record.llm_model == "fake/model"
+
+    def test_refresh_uses_fetch_and_upsert(self, db, monkeypatch):
+        """刷新按日期抓取后落库"""
+        item = _item(db)
+
+        def fake_fetch(begin, end, stock_list=None):
+            assert str(begin) and str(end)
+            return [item]
+
+        monkeypatch.setattr(service, "fetch_announcements", fake_fetch)
+        stats = service.refresh(db, days=2)
+        assert stats["inserted"] == 1
+        assert db.query(service.AnnouncementRecord).count() == 1

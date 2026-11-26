@@ -2192,6 +2192,12 @@ def _m139_coal_monthly_power_profit(conn: Connection) -> None:
     )
 
 
+def _m140_announcement_records(conn: Connection) -> None:
+    from src.platform.persistence.models import AnnouncementRecord
+
+    AnnouncementRecord.__table__.create(conn, checkfirst=True)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(101, "agent_config_kind_and_visibility", _m101_agent_config_kind),
     Migration(102, "backfill_agent_kind_data", _m102_backfill_agent_kind),
@@ -2232,6 +2238,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(137, "fear_greed_points", _m137_fear_greed_points),
     Migration(138, "coal_monthly_points", _m138_coal_monthly_points),
     Migration(139, "coal_monthly_power_profit", _m139_coal_monthly_power_profit),
+    Migration(140, "announcement_records", _m140_announcement_records),
 )
 
 

@@ -9,6 +9,7 @@ export const navigation = {
     alerts: '提醒',
     agents: 'Agent',
     evaluations: '验证中心',
+    announcements: '公告',
     history: '历史',
     dataSources: '数据源',
     settings: '设置',

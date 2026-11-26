@@ -61,7 +61,7 @@ void i18n
     fallbackLng: DEFAULT_LOCALE,
     supportedLngs: [...SUPPORTED_LOCALES],
     defaultNS: 'common',
-    ns: ['common', 'auth', 'navigation', 'settings', 'configuration', 'bizUi'],
+    ns: ['common', 'auth', 'navigation', 'settings', 'configuration', 'bizUi', 'announcements'],
     interpolation: {
       escapeValue: false,
     },

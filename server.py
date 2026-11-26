@@ -31,6 +31,7 @@ from src.modules.automation.agent_scheduler import AgentScheduler
 from src.modules.market.price_alert_scheduler import PriceAlertScheduler
 from src.modules.paper_trading.paper_trading_scheduler import PaperTradingScheduler
 from src.modules.research.context_scheduler import ContextMaintenanceScheduler
+from src.modules.research.announcements.scheduler import AnnouncementScheduler
 from src.modules.automation.agent_runs import record_agent_run
 from src.platform.observability.log_context import install_log_record_factory, log_context
 from src.modules.automation.agent_catalog import (
@@ -53,6 +54,7 @@ scheduler: AgentScheduler | None = None
 price_alert_scheduler: PriceAlertScheduler | None = None
 paper_trading_scheduler: PaperTradingScheduler | None = None
 context_maintenance_scheduler: ContextMaintenanceScheduler | None = None
+announcement_scheduler: AnnouncementScheduler | None = None
 
 
 def apply_proxy_env(proxy: str | None) -> None:
@@ -1487,6 +1489,7 @@ async def lifespan(app):
         logger.warning(f"交易日历预热调度失败: {e}")
 
     global scheduler, price_alert_scheduler, paper_trading_scheduler, context_maintenance_scheduler
+    global announcement_scheduler
     scheduler = build_scheduler()
     scheduler.start()
     logger.info("Agent 调度器已启动")
@@ -1523,6 +1526,19 @@ async def lifespan(app):
         logger.info("上下文维护调度器已启动")
     except Exception as e:
         logger.error(f"上下文维护调度器启动失败: {e}")
+    try:
+        settings = Settings()
+        announcement_scheduler = AnnouncementScheduler(
+            timezone=settings.app_timezone,
+            hour=19,
+            minute=0,
+            days=2,
+            analyze_limit=10,
+        )
+        announcement_scheduler.start()
+        logger.info("公告调度器已启动")
+    except Exception as e:
+        logger.error(f"公告调度器启动失败: {e}")
     # MCP 调用日志保留期清理:每日 04:00 清理超期审计记录
     try:
         register_mcp_log_cleanup(scheduler)
@@ -1546,6 +1562,9 @@ async def lifespan(app):
         if context_maintenance_scheduler:
             context_maintenance_scheduler.shutdown()
             logger.info("上下文维护调度器已关闭")
+        if announcement_scheduler:
+            announcement_scheduler.shutdown()
+            logger.info("公告调度器已关闭")
 
 
 # 模块级 app 实例，供 uvicorn reload 使用

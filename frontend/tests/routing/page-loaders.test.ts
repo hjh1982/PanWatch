@@ -15,6 +15,7 @@ describe('route page loaders', () => {
       'alerts',
       'agents',
       'evaluations',
+      'announcements',
       'history',
       'dataSources',
       'settings',
