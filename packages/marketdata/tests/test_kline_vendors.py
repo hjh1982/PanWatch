@@ -6,8 +6,8 @@ from marketdata.types import Bar
 def test_tencent_kline_parses(monkeypatch):
     js = 'kline_dayqfq={"data":{"sh600519":{"day":[["2026-07-01","1","3","4","0.5","100"],["2026-07-02","3","5","6","2","200"]]}}};'
     def fake_get(url, **kwargs):
-        assert url == "https://ifzq.gtimg.cn/appstock/app/fqkline/get"
-        assert kwargs["host_key"] == "ifzq.gtimg.cn"
+        assert url == "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+        assert kwargs["host_key"] == "web.ifzq.gtimg.cn"
         return js
 
     monkeypatch.setattr(kv, "market_get", fake_get)
@@ -60,4 +60,29 @@ def test_tencent_us_kline_resolves_exchange_suffix(monkeypatch):
     calls.clear()
     out2 = v.fetch([Symbol.parse("BABA", market="US")], {"days": 30})
     assert len(out2) == 10 and len(calls) == 1  # 记忆后缀后一次请求直达
+    kv._US_SUFFIX_CACHE.clear()
+
+
+def test_tencent_us_etf_kline_resolves_arca_suffix(monkeypatch):
+    """ARCA 挂牌的 ETF(SCHD/VYM 等)只有 .AM 后缀回完整历史。"""
+    import json as _j
+
+    kv._US_SUFFIX_CACHE.clear()
+    calls = []
+
+    def fake(url, **k):
+        tsym = k["params"]["param"].split(",")[0]
+        calls.append(tsym)
+        if tsym == "usSCHD.AM":
+            days = [[f"2026-07-{i:02d}", "1", "2", "3", "0.5", "10"] for i in range(1, 11)]
+        else:
+            days = [["2011-06-02", "1", "2", "3", "0.5", "10"],
+                    ["2026-07-31", "1", "2", "3", "0.5", "10"]]
+        return "k=" + _j.dumps({"data": {tsym: {"day": days}}})
+
+    monkeypatch.setattr(kv, "market_get", fake)
+    out = kv.fetch_tencent_us_kline("SCHD", 30)
+    assert len(out) == 10
+    assert calls == ["usSCHD.OQ", "usSCHD.N", "usSCHD.AM"]
+    assert kv._US_SUFFIX_CACHE.get("SCHD") == ".AM"
     kv._US_SUFFIX_CACHE.clear()

@@ -571,3 +571,114 @@ def test_没有本地历史时失败不虚构数据(monkeypatch):
     result = us_compare_service.build_payload(("QQQ",), "ytd", force=True)
     assert result["dates"] == []
     assert result["missing"] == ["QQQ"]
+
+
+def test_Nasdaq历史停更改用腾讯日K整段替代(monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    today = date.today()
+    stale = [
+        bar((today - timedelta(days=20)).isoformat(), 100.0),
+        bar((today - timedelta(days=12)).isoformat(), 105.0),
+    ]
+    fresh = [
+        SimpleNamespace(date=(today - timedelta(days=20)).isoformat(), close=100.0),
+        SimpleNamespace(date=(today - timedelta(days=3)).isoformat(), close=108.0),
+        SimpleNamespace(date=(today - timedelta(days=1)).isoformat(), close=110.0),
+    ]
+    monkeypatch.setattr(us_compare_service, "_fetch_nasdaq", lambda code, start: stale)
+    monkeypatch.setattr(
+        us_compare_service, "fetch_tencent_us_kline", lambda code, days: fresh
+    )
+    try:
+        points = us_compare_service._fetch_symbol_points("SCHD")
+        assert [point.date for point in points] == [p.date for p in fresh]
+        assert us_compare_service._symbol_source("SCHD") == "tencent_kline"
+    finally:
+        us_compare_service._SERIES_SOURCE.pop("SCHD", None)
+
+
+def test_Nasdaq历史新鲜时不请求腾讯日K(monkeypatch):
+    from datetime import timedelta
+
+    today = date.today()
+    nasdaq = [
+        bar((today - timedelta(days=3)).isoformat(), 100.0),
+        bar((today - timedelta(days=1)).isoformat(), 101.0),
+    ]
+    called = []
+    monkeypatch.setattr(us_compare_service, "_fetch_nasdaq", lambda code, start: nasdaq)
+    monkeypatch.setattr(
+        us_compare_service,
+        "fetch_tencent_us_kline",
+        lambda code, days: called.append(code) or [],
+    )
+    try:
+        assert us_compare_service._fetch_symbol_points("QQQ") == nasdaq
+        assert called == []
+        assert us_compare_service._symbol_source("QQQ") == "nasdaq"
+    finally:
+        us_compare_service._SERIES_SOURCE.pop("QQQ", None)
+
+
+def test_腾讯日K不比Nasdaq更新时保留原序列(monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    today = date.today()
+    stale = [
+        bar((today - timedelta(days=30)).isoformat(), 100.0),
+        bar((today - timedelta(days=10)).isoformat(), 105.0),
+    ]
+    older = [SimpleNamespace(date=(today - timedelta(days=12)).isoformat(), close=99.0)]
+    same_day = [SimpleNamespace(date=(today - timedelta(days=10)).isoformat(), close=105.0)]
+    monkeypatch.setattr(us_compare_service, "_fetch_nasdaq", lambda code, start: stale)
+    try:
+        for tencent in (older, same_day):
+            monkeypatch.setattr(
+                us_compare_service,
+                "fetch_tencent_us_kline",
+                lambda code, days, reply=tencent: reply,
+            )
+            assert us_compare_service._fetch_symbol_points("VYM") == stale
+            assert us_compare_service._symbol_source("VYM") == "nasdaq"
+    finally:
+        us_compare_service._SERIES_SOURCE.pop("VYM", None)
+
+
+def test_美股拆股按比例折平():
+    points = [
+        bar("2024-10-10", 100.0),
+        bar("2024-10-11", 101.0),
+        bar("2024-10-14", 33.7),
+        bar("2024-10-15", 34.0),
+    ]
+
+    adjusted = us_compare_service._adjust_splits(points)
+
+    assert [round(point.close, 2) for point in adjusted] == [33.33, 33.67, 33.7, 34.0]
+    assert us_compare_service._adjust_splits(points)[1].close == points[1].close / 3
+
+
+def test_普通波动不当作拆股():
+    points = [bar("2026-01-02", 100.0), bar("2026-01-05", 91.0)]
+
+    assert us_compare_service._adjust_splits(points) == points
+
+
+def test_来源标注包含腾讯日K替代(monkeypatch):
+    monkeypatch.setattr(
+        us_compare_service,
+        "_symbol_points",
+        lambda code, force=False: [bar("2025-12-31", 100.0), bar("2026-01-02", 110.0)],
+    )
+    us_compare_service._SERIES_SOURCE["SCHD"] = "tencent_kline"
+    try:
+        payload = us_compare_service.build_payload(
+            ("SCHD",), "ytd", today=date(2026, 1, 10), force=True
+        )
+    finally:
+        us_compare_service._SERIES_SOURCE.pop("SCHD", None)
+
+    assert [source["id"] for source in payload["sources"]] == ["tencent_kline"]

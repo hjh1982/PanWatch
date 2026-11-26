@@ -6,6 +6,7 @@ ETF 用 Nasdaq 公开历史行情（已按拆股调整，但不含分红再投�
 
 Nasdaq 历史表的 EOD 行发布有延迟，指数日K 偶有坏值，因此再用腾讯美股实时
 行情补齐/修复最后一个已收盘交易日；报价与历史基准对不上时不注入。
+Nasdaq 历史若整段停更，ETF 改为整段使用腾讯美股日K（不复权，拆股按比例折平）。
 
 区间内以区间起点前最后一个收盘价为基准归一化为涨跌幅；各标的交易日不一致
 时按日期并集对齐，缺失日不补值。
@@ -22,7 +23,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from marketdata.vendors.kline import fetch_tencent_kline_raw
+from marketdata.vendors.kline import fetch_tencent_kline_raw, fetch_tencent_us_kline
 from marketdata.vendors.tencent import _fetch_lines
 
 from src.modules.market.etf_share_service import _require_group
@@ -83,6 +84,9 @@ _RANGES = {
     "3y": "近 3 年",
 }
 _BUFFER_DAYS = 10  # 多取几天，保证区间起点前有基准收盘价
+# Nasdaq 历史 EOD 偶尔整段停更（实测曾停在两周前且强制刷新无效）；末日落后
+# 超过该天数就整段改用腾讯美股日K，避免中间整片缺口只靠报价补最后一天。
+_STALE_DAYS = 4
 
 _NASDAQ_URL = "https://api.nasdaq.com/api/quote/{symbol}/historical"
 _NASDAQ_HEADERS = {
@@ -105,6 +109,9 @@ _MARKET_CLOSE = time(16, 0)
 _ET = ZoneInfo("America/New_York")
 _store = StatisticsStore(US_COMPARE_GROUP_ID, _CACHE_TTL_S)
 _lock = threading.Lock()
+# 各标的当前序列的实际来源（进程内即可：重启后最多半小时内可能延续旧标签，
+# 下次刷新会重新标注）。
+_SERIES_SOURCE: dict[str, str] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,12 +205,54 @@ def _fetch_nasdaq(code: str, start: date) -> list[_Point]:
             parse="json",
             symbol=code,
             log_label="Nasdaq历史",
+            force_ipv4=True,
         )
         points = parse_nasdaq_history(payload)
         if points:
             _store.set(f"asset:{code}", asset)
             return points
     return []
+
+
+def _is_stale(points: list[_Point], today: date) -> bool:
+    if not points:
+        return True
+    try:
+        last = date.fromisoformat(points[-1].date)
+    except ValueError:
+        return True
+    return (today - last).days > _STALE_DAYS
+
+
+# 腾讯美股历史不复权，拆股当天的价格断崖要按比例折平，否则区间收益会被算成腰斩。
+_SPLIT_RATIOS = (
+    0.5, 1 / 3, 0.25, 0.2, 1 / 10, 1 / 20,
+    2.0, 3.0, 4.0, 5.0, 10.0, 20.0,
+)
+
+
+def _split_ratio(prev: float, cur: float) -> float | None:
+    if prev <= 0 or cur <= 0:
+        return None
+    ratio = cur / prev
+    if 0.7 <= ratio <= 1.4:
+        return None
+    for candidate in _SPLIT_RATIOS:
+        if abs(ratio - candidate) / candidate <= 0.04:
+            return candidate
+    return None
+
+
+def _adjust_splits(points: list[_Point]) -> list[_Point]:
+    ordered = sorted(points, key=lambda point: point.date)
+    closes = [point.close for point in ordered]
+    for index in range(1, len(ordered)):
+        ratio = _split_ratio(ordered[index - 1].close, ordered[index].close)
+        if ratio is not None:
+            closes[:index] = [close * ratio for close in closes[:index]]
+    return [
+        _Point(point.date, close) for point, close in zip(ordered, closes)
+    ]
 
 
 def _fetch_symbol_points(code: str) -> list[_Point]:
@@ -215,7 +264,41 @@ def _fetch_symbol_points(code: str) -> list[_Point]:
             if float(bar.close or 0) > 0
         ]
     start = date.today() - timedelta(days=365 * 3)
-    return _fetch_nasdaq(code, start)
+    nasdaq = _fetch_nasdaq(code, start)
+    if not _is_stale(nasdaq, date.today()):
+        _SERIES_SOURCE[code] = "nasdaq"
+        return nasdaq
+
+    # 整段替换，不把两个复权口径拼进同一条曲线。
+    tencent = [
+        _Point(str(bar.date), float(bar.close))
+        for bar in fetch_tencent_us_kline(code, MAX_BARS)
+        if float(bar.close or 0) > 0
+    ]
+    tencent = _adjust_splits(tencent)
+    fresh_enough = tencent and (
+        not nasdaq or tencent[-1].date > nasdaq[-1].date
+    )
+    if fresh_enough:
+        logger.warning(
+            "[美股收益对比] %s Nasdaq 历史停更于 %s，改用腾讯美股日K",
+            code,
+            nasdaq[-1].date if nasdaq else "无",
+        )
+        _SERIES_SOURCE[code] = "tencent_kline"
+        return tencent
+    if nasdaq:
+        logger.warning(
+            "[美股收益对比] %s Nasdaq 历史停更于 %s，腾讯日K也未取到更新的数据",
+            code,
+            nasdaq[-1].date,
+        )
+    _SERIES_SOURCE[code] = "nasdaq"
+    return nasdaq
+
+
+def _symbol_source(code: str) -> str:
+    return _SERIES_SOURCE.get(code, "nasdaq")
 
 
 def _symbol_points(code: str, *, force: bool) -> list[_Point]:
@@ -425,6 +508,7 @@ def build_payload(
     complete = bool(items) and all(
         values[-1] is not None for values in series.values()
     )
+    series_sources = {code: _symbol_source(code) for code in per_symbol}
     return {
         "group": group.id,
         "group_label": group.label,
@@ -443,16 +527,18 @@ def build_payload(
             "target": len(dates),
             "complete": complete,
         },
-        "sources": _sources(per_symbol, backfilled),
+        "sources": _sources(per_symbol, series_sources, backfilled),
     }
 
 
 def _sources(
-    per_symbol: dict[str, dict[str, float]], backfilled: bool
+    per_symbol: dict[str, dict[str, float]],
+    series_sources: dict[str, str],
+    backfilled: bool,
 ) -> list[dict[str, str]]:
-    codes = set(per_symbol)
+    etf_codes = [code for code in per_symbol if code not in _INDEX_SYMBOLS]
     sources: list[dict[str, str]] = []
-    if codes - set(_INDEX_SYMBOLS):
+    if any(series_sources.get(code, "nasdaq") == "nasdaq" for code in etf_codes):
         sources.append(
             {
                 "id": "nasdaq",
@@ -461,11 +547,22 @@ def _sources(
                 "cadence": "日度",
             }
         )
-    if codes & set(_INDEX_SYMBOLS):
+    if any(code in _INDEX_SYMBOLS for code in per_symbol):
         sources.append(
             {
                 "id": "tencent",
                 "name": "腾讯美股指数日K",
+                "url": _TENCENT_QUOTE_PAGE,
+                "cadence": "日度",
+            }
+        )
+    if any(
+        series_sources.get(code) == "tencent_kline" for code in etf_codes
+    ):
+        sources.append(
+            {
+                "id": "tencent_kline",
+                "name": "腾讯美股ETF日K（Nasdaq 历史停更时整段替代）",
                 "url": _TENCENT_QUOTE_PAGE,
                 "cadence": "日度",
             }

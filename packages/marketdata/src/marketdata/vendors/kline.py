@@ -12,7 +12,9 @@ from marketdata.vendors.base import KlineVendor
 
 logger = logging.getLogger(__name__)
 
-_TENCENT_URL = "https://ifzq.gtimg.cn/appstock/app/fqkline/get"
+# 裸 ifzq.gtimg.cn 会按出口 IP 下发 WAF 挑战页(HTTP 501 + 一段 JS),web 子域
+# 同一接口不拦,CN/HK/US 符号都实测可用,故统一走 web 子域。
+_TENCENT_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 _EASTMONEY_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
 _STOOQ_URL = "https://stooq.com/q/d/l/"
 _YAHOO_CHART_URL = "https://query2.finance.yahoo.com/v8/finance/chart/{sym}"
@@ -39,7 +41,7 @@ def fetch_tencent_kline_raw(tsym: str, days: int) -> list[Bar]:
     """
     days = min(max(int(days or 1), 1), _TENCENT_MAX_COUNT)
     text = market_get(
-        _TENCENT_URL, host_key="ifzq.gtimg.cn", min_interval_s=0.15,
+        _TENCENT_URL, host_key="web.ifzq.gtimg.cn", min_interval_s=0.15,
         params={"param": f"{tsym},day,,,{days},qfq", "_var": "kline_dayqfq"},
         timeout=10, retries=2, parse="text", log_label="腾讯K线", symbol=tsym,
     )
@@ -70,18 +72,18 @@ def fetch_tencent_kline_raw(tsym: str, days: int) -> list[Bar]:
     return out
 
 
-# 腾讯美股日K必须带交易所后缀(usTSLA.OQ=纳斯达克 / usBABA.N=纽交所);裸 us{CODE}
-# 只回"首日+最新"两根退化数据,错后缀只回 1 根。后缀无法从代码推断 → 依次试
-# .OQ/.N/裸,根数达标即命中并进程内记忆(下次直达,不再多请求)。
+# 腾讯美股日K必须带交易所后缀(usTSLA.OQ=纳斯达克 / usBABA.N=纽交所 / usSCHD.AM=ARCA);
+# 裸 us{CODE} 只回"首日+最新"两根退化数据,错后缀只回 1 根。后缀无法从代码推断 → 依次试
+# .OQ/.N/.AM/裸,根数达标即命中并进程内记忆(下次直达,不再多请求)。
 _US_SUFFIX_CACHE: dict[str, str] = {}
 
 
-def _fetch_tencent_us_kline(code: str, days: int) -> list[Bar]:
+def fetch_tencent_us_kline(code: str, days: int) -> list[Bar]:
     want = min(max(int(days or 1), 1), _TENCENT_MAX_COUNT)
     ok_threshold = min(want, 5)  # 正常历史远多于 5 根;退化响应只有 1-2 根
     cached = _US_SUFFIX_CACHE.get(code)
     suffixes = ([cached] if cached is not None else []) + [
-        s for s in (".OQ", ".N", "") if s != cached
+        s for s in (".OQ", ".N", ".AM", "") if s != cached
     ]
     best: list[Bar] = []
     for suf in suffixes:
@@ -105,7 +107,7 @@ class TencentKlineVendor(KlineVendor):
             return []
         sym = symbols[0]
         if sym.market == Market.US:
-            return _fetch_tencent_us_kline(sym.code, _days(config))
+            return fetch_tencent_us_kline(sym.code, _days(config))
         return fetch_tencent_kline_raw(sym.to_tencent(), _days(config))
 
 
