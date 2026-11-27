@@ -91,6 +91,9 @@ def _init_db_once() -> None:
     if has_pending_migrations(engine):
         _backup_db_before_migration()
     run_versioned_migrations(engine)
+    from src.modules.research.announcements.storage import init_announcements_db
+
+    init_announcements_db()
 
 
 def _is_sqlite_lock_error(exc: BaseException) -> bool:

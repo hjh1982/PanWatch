@@ -10,11 +10,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from src.platform.ai.ai_failover import get_configured_failover_client
-from src.platform.persistence.database import SessionLocal, get_db
+from src.platform.persistence.database import get_db
 from src.web.errors import ai_api_error
 
 from . import service
 from .scheduler import run_daily
+from .storage import SessionLocal, get_announcement_db
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -58,7 +59,7 @@ async def list_announcements(
     include_suppressed: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_announcement_db),
 ):
     """公告列表（按重要度/时间倒序）。"""
     return service.query_records(
@@ -79,7 +80,7 @@ async def list_announcements(
 @router.get("/stats")
 async def announcement_stats(
     days: int = Query(default=3, ge=1, le=60),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_announcement_db),
 ):
     return service.stats(db, days=days)
 
@@ -87,7 +88,7 @@ async def announcement_stats(
 @router.get("/digest")
 async def announcement_digest(
     days: int = Query(default=1, ge=1, le=7),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_announcement_db),
 ):
     """按持仓/自选/重要度/分类分组的摘要。"""
     digest = service.build_digest(db, days=days)
@@ -118,10 +119,14 @@ async def run_announcements(req: RunRequest):
 
 
 @router.post("/analyze")
-async def analyze_announcements(req: AnalyzeRequest, db: Session = Depends(get_db)):
+async def analyze_announcements(
+    req: AnalyzeRequest,
+    db: Session = Depends(get_announcement_db),
+    main_db: Session = Depends(get_db),
+):
     """批量对重要公告补全文并调用 AI 解读（单条失败不影响其余）。"""
     try:
-        client = get_configured_failover_client(db, req.model_id)
+        client = get_configured_failover_client(main_db, req.model_id)
         return await service.analyze_recent(
             db,
             client,
@@ -135,7 +140,7 @@ async def analyze_announcements(req: AnalyzeRequest, db: Session = Depends(get_d
 
 
 @router.get("/{art_code}")
-async def announcement_detail(art_code: str, db: Session = Depends(get_db)):
+async def announcement_detail(art_code: str, db: Session = Depends(get_announcement_db)):
     """单条公告详情（全文缺失时按需补全）。"""
     record = db.get(service.AnnouncementRecord, art_code)
     if record is None:
@@ -147,10 +152,15 @@ async def announcement_detail(art_code: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{art_code}/analyze")
-async def analyze_one(art_code: str, req: AnalyzeOneRequest | None = None, db: Session = Depends(get_db)):
+async def analyze_one(
+    art_code: str,
+    req: AnalyzeOneRequest | None = None,
+    db: Session = Depends(get_announcement_db),
+    main_db: Session = Depends(get_db),
+):
     """对单条公告补全文并调用 AI 解读。"""
     try:
-        client = get_configured_failover_client(db, req.model_id if req else None)
+        client = get_configured_failover_client(main_db, req.model_id if req else None)
         result = await service.analyze_record(db, art_code, client)
     except Exception as exc:
         raise ai_api_error(exc) from exc
@@ -160,7 +170,7 @@ async def analyze_one(art_code: str, req: AnalyzeOneRequest | None = None, db: S
 
 
 @router.post("/push")
-async def push_digest(req: PushRequest, db: Session = Depends(get_db)):
+async def push_digest(req: PushRequest, db: Session = Depends(get_announcement_db)):
     """把当前摘要推送到已启用的通知渠道（手动触发）。"""
     result = await service.push_digest(db, days=req.days)
     if not result["channels"]:

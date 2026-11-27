@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 import src.platform.persistence.models  # noqa: F401 注册 ORM 模型
 from src.modules.research.announcements import collector, service
+from src.modules.research.announcements.models import AnnouncementBase
 from src.modules.research.announcements.rules import classify
 from src.platform.persistence.database import Base
 
@@ -19,6 +20,7 @@ from src.platform.persistence.database import Base
 def db(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'announcements.db'}")
     Base.metadata.create_all(engine)
+    AnnouncementBase.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine)
     session = sessions()
     yield session
@@ -165,7 +167,7 @@ class TestStorage:
         for item in (held, watched, big, routine):
             item.notice_date = now - timedelta(hours=1)
         service.upsert_items(db, [held, watched, big, routine])
-        monkeypatch.setattr(service, "portfolio_symbols", lambda _db: {"holdings": ["600000"], "watch": ["600000", "000001"]})
+        monkeypatch.setattr(service, "portfolio_symbols", lambda: {"holdings": ["600000"], "watch": ["600000", "000001"]})
 
         data = service.stats(db, days=1)
         assert data["total"] == 3 and data["routine"] == 1 and data["important"] == 2
@@ -197,13 +199,15 @@ class TestStorage:
                 return {"success": True}
 
         monkeypatch.setattr(service, "NotifierManager", FakeManager)
+        monkeypatch.setattr(service, "MainSessionLocal", sessionmaker(bind=db.get_bind()))
         result = asyncio.run(service.push_digest(db, days=1))
         assert result["channels"] == 1
         assert sent["channels"] == [("bark", {"device_key": "k"})]
         assert "公告摘要" in sent["title"]
         assert "关于重大资产重组的进展公告" in sent["content"]
 
-    def test_push_digest_without_channel(self, db):
+    def test_push_digest_without_channel(self, db, monkeypatch):
+        monkeypatch.setattr(service, "MainSessionLocal", sessionmaker(bind=db.get_bind()))
         result = asyncio.run(service.push_digest(db, days=1))
         assert result["channels"] == 0
         assert result["result"]["success"] is False
@@ -278,7 +282,7 @@ class TestRunDaily:
 
         monkeypatch.setattr(scheduler, "SessionLocal", lambda: db)
         monkeypatch.setattr(scheduler, "_refresh", fake_refresh)
-        monkeypatch.setattr(scheduler, "get_configured_failover_client", lambda _db: object())
+        monkeypatch.setattr(scheduler, "_build_ai_client", lambda: object())
         monkeypatch.setattr(service, "analyze_recent", fake_analyze)
         monkeypatch.setattr(service, "push_digest", fake_push)
 

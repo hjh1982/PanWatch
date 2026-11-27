@@ -12,11 +12,13 @@ from typing import Any, Iterable, Sequence
 from sqlalchemy.orm import Session, defer
 
 from src.platform.notifications.notifier import NotifierManager
-from src.platform.persistence.database import SessionLocal
-from src.platform.persistence.models import AnnouncementRecord, NotifyChannel, Position, Stock
+from src.platform.persistence.database import SessionLocal as MainSessionLocal
+from src.platform.persistence.models import NotifyChannel, Position, Stock
 from src.web.datetime import as_utc
 
 from .collector import AnnouncementItem, fetch_announcements, fetch_fulltext
+from .models import AnnouncementRecord
+from .storage import SessionLocal
 from .rules import CATEGORY_TITLES, IMPORTANCE_LABELS, MAIL_CATEGORIES
 
 logger = logging.getLogger(__name__)
@@ -246,12 +248,16 @@ def stats(db: Session, *, days: int = 3) -> dict[str, Any]:
 
 
 # ── 摘要 ──────────────────────────────────────────────────────────────
-def portfolio_symbols(db: Session) -> dict[str, list[str]]:
-    watch = [str(row.symbol) for row in db.query(Stock).all()]
-    holdings = [
-        str(row.symbol)
-        for row in db.query(Stock.symbol).join(Position, Position.stock_id == Stock.id).distinct().all()
-    ]
+def portfolio_symbols() -> dict[str, list[str]]:
+    db = MainSessionLocal()
+    try:
+        watch = [str(row.symbol) for row in db.query(Stock).all()]
+        holdings = [
+            str(row.symbol)
+            for row in db.query(Stock.symbol).join(Position, Position.stock_id == Stock.id).distinct().all()
+        ]
+    finally:
+        db.close()
     return {"holdings": holdings, "watch": watch}
 
 
@@ -272,7 +278,7 @@ def build_digest(db: Session, *, days: int = 1, limit_per_section: int = 8) -> d
         .limit(MAX_SCAN)
         .all()
     )
-    symbols = portfolio_symbols(db)
+    symbols = portfolio_symbols()
     holdings = set(symbols["holdings"])
     watch = set(symbols["watch"])
     routine = len([record for record in records if record.suppressed])
@@ -330,20 +336,23 @@ def render_text(digest: dict[str, Any]) -> str:
 
 async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
     """把摘要推送到默认通知渠道（无默认时退回全部启用渠道）。"""
-    channels = (
-        db.query(NotifyChannel)
-        .filter(NotifyChannel.enabled.is_(True), NotifyChannel.is_default.is_(True))
-        .all()
-    )
-    if not channels:
-        channels = db.query(NotifyChannel).filter(NotifyChannel.enabled.is_(True)).all()
-    if not channels:
-        return {"channels": 0, "result": {"success": False, "error": "没有可用的通知渠道"}}
-
-    manager = NotifierManager()
-    for channel in channels:
-        manager.add_channel(channel.type, channel.config or {})
     text = render_text(build_digest(db, days=days))
+    main = MainSessionLocal()
+    try:
+        channels = (
+            main.query(NotifyChannel)
+            .filter(NotifyChannel.enabled.is_(True), NotifyChannel.is_default.is_(True))
+            .all()
+        )
+        if not channels:
+            channels = main.query(NotifyChannel).filter(NotifyChannel.enabled.is_(True)).all()
+        if not channels:
+            return {"channels": 0, "result": {"success": False, "error": "没有可用的通知渠道"}}
+        manager = NotifierManager()
+        for channel in channels:
+            manager.add_channel(channel.type, channel.config or {})
+    finally:
+        main.close()
     result = await manager.notify_with_result("公告摘要 %s 天" % days, text)
     return {"channels": len(channels), "result": result}
 

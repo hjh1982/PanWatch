@@ -8,9 +8,10 @@ import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from src.platform.ai.ai_failover import get_configured_failover_client
-from src.platform.persistence.database import SessionLocal
+from src.platform.persistence.database import SessionLocal as MainSessionLocal
 
 from . import service
+from .storage import SessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,15 @@ def _refresh(days: int) -> dict:
         db.close()
 
 
+def _build_ai_client():
+    """AI 模型配置在主库，单独开会话读取后关闭。"""
+    db = MainSessionLocal()
+    try:
+        return get_configured_failover_client(db)
+    finally:
+        db.close()
+
+
 async def run_daily(*, days: int = 2, analyze_limit: int = 10) -> dict:
     """抓取 → AI 解读 → 推送摘要；定时任务与手动触发共用。"""
     result: dict = {"refresh": await asyncio.to_thread(_refresh, days)}
@@ -30,7 +40,7 @@ async def run_daily(*, days: int = 2, analyze_limit: int = 10) -> dict:
     try:
         if analyze_limit:
             try:
-                client = get_configured_failover_client(db)
+                client = _build_ai_client()
                 result["analyze"] = await service.analyze_recent(
                     db,
                     client,

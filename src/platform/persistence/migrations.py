@@ -2193,7 +2193,8 @@ def _m139_coal_monthly_power_profit(conn: Connection) -> None:
 
 
 def _m140_announcement_records(conn: Connection) -> None:
-    from src.platform.persistence.models import AnnouncementRecord
+    # 仅在旧库补建遗留表；启动时 init_announcements_db 会把它迁到独立库并删除。
+    from src.modules.research.announcements.models import AnnouncementRecord
 
     AnnouncementRecord.__table__.create(conn, checkfirst=True)
 
