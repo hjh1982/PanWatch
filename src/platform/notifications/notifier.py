@@ -143,13 +143,13 @@ def build_apprise_url(channel_type: str, config: dict) -> str | None:
 
     elif channel_type == "bark":
         device_key = config.get("device_key", "")
-        server_url = config.get("server_url", "").strip("/")
         if not device_key:
             raise ValueError("Bark 需要 device_key")
-        if server_url:
-            host = server_url.replace("https://", "").replace("http://", "")
-            return f"bark://{host}/{device_key}/"
-        return f"bark://{device_key}/"
+        server_url = (config.get("server_url") or "https://api.day.app").strip().rstrip("/")
+        # apprise 里 bark:// 是 http、barks:// 才是 https；Bark 云端只接受 https
+        scheme = "barks" if server_url.startswith("https://") else "bark"
+        host = server_url.replace("https://", "").replace("http://", "")
+        return f"{scheme}://{host}/{device_key}/"
 
     elif channel_type == "dingtalk":
         # Apprise 钉钉格式：

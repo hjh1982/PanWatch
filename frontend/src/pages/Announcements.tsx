@@ -267,7 +267,11 @@ export default function Announcements() {
     setBusy('push')
     try {
       const result = await pushAnnouncementDigest(daysNumber)
-      toast(t('toasts.pushed', { channels: result.channels }), 'success')
+      if (result.result?.success) {
+        toast(t('toasts.pushed', { channels: result.channels }), 'success')
+      } else {
+        toast(t('toasts.pushFailed'), 'error')
+      }
     } catch (error) {
       toast(errorMessage(error), 'error')
     } finally {
