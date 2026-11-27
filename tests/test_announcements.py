@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine
@@ -242,14 +242,19 @@ class TestAnalysis:
         """刷新按日期抓取后落库"""
         item = _item(db)
 
+        captured = {}
+
         def fake_fetch(begin, end, stock_list=None):
-            assert str(begin) and str(end)
+            captured.update(begin=str(begin), end=str(end))
             return [item]
 
         monkeypatch.setattr(service, "fetch_announcements", fake_fetch)
         stats = service.refresh(db, days=2)
         assert stats["inserted"] == 1
         assert db.query(service.AnnouncementRecord).count() == 1
+        # 默认窗口：昨天 ~ 明天，盘后披露的次日公告一并抓取
+        assert captured["begin"] == str(date.today() - timedelta(days=1))
+        assert captured["end"] == str(date.today() + timedelta(days=1))
 
 
 class TestRunDaily:

@@ -6,6 +6,8 @@ import apprise
 import asyncio
 import httpx
 
+from . import bark
+
 logger = logging.getLogger(__name__)
 
 
@@ -111,10 +113,10 @@ CHANNEL_TYPES = {
 }
 
 # 通过 Apprise 支持的渠道类型（无代理配置时）
-_APPRISE_TYPES = {"telegram", "bark", "dingtalk", "lark", "discord", "pushover"}
+_APPRISE_TYPES = {"telegram", "dingtalk", "lark", "discord", "pushover"}
 
 # 自定义实现的渠道类型（带代理或特殊需求）
-_CUSTOM_IMPL_TYPES = {"wecom", "serverchan", "pushplus"}
+_CUSTOM_IMPL_TYPES = {"wecom", "serverchan", "pushplus", "bark"}
 
 # 支持 Markdown 的渠道（不需要 sanitize）
 _MARKDOWN_CHANNELS = {"wecom", "serverchan", "pushplus", "dingtalk", "lark", "discord"}
@@ -140,16 +142,6 @@ def build_apprise_url(channel_type: str, config: dict) -> str | None:
         if proxy:
             return None
         return f"tgram://{bot_token}/{chat_id}"
-
-    elif channel_type == "bark":
-        device_key = config.get("device_key", "")
-        if not device_key:
-            raise ValueError("Bark 需要 device_key")
-        server_url = (config.get("server_url") or "https://api.day.app").strip().rstrip("/")
-        # apprise 里 bark:// 是 http、barks:// 才是 https；Bark 云端只接受 https
-        scheme = "barks" if server_url.startswith("https://") else "bark"
-        host = server_url.replace("https://", "").replace("http://", "")
-        return f"{scheme}://{host}/{device_key}/"
 
     elif channel_type == "dingtalk":
         # Apprise 钉钉格式：
@@ -358,8 +350,21 @@ class NotifierManager:
             await self._send_serverchan(config, title, content)
         elif ch_type == "pushplus":
             await self._send_pushplus(config, title, content)
+        elif ch_type == "bark":
+            await self._send_bark(config, title, content)
         else:
             raise ValueError(f"Unsupported notification channel: {ch_type}")
+
+    async def _send_bark(self, config: dict, title: str, content: str):
+        """Bark 直连：自带 4800 字节截断，避免 apprise 超限 413。"""
+        result = await bark.send(
+            config.get("device_key", ""),
+            title,
+            content,
+            server=(config.get("server_url") or "").strip() or bark.DEFAULT_SERVER,
+        )
+        if not result.get("success"):
+            raise ValueError(result.get("error") or "Bark 发送失败")
 
     async def _send_telegram(self, config: dict, title: str, content: str):
         """Telegram Bot API（支持代理）

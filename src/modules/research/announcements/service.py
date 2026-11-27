@@ -103,8 +103,18 @@ def refresh(
     end: date | str | None = None,
     symbols: Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    end_day = str(end or date.today())[:10]
-    start_day = str(start or (datetime.strptime(end_day, "%Y-%m-%d").date() - timedelta(days=max(1, days) - 1)))[:10]
+    """抓取公告入库。
+
+    默认窗口为「回溯 days 天 + 次日」：A 股盘后披露的公告常标为次日日期，
+    抓取时一并收进来；显式指定 start/end 时不扩展。
+    """
+    today = date.today()
+    if start or end:
+        end_day = str(end or today)[:10]
+        start_day = str(start or (datetime.strptime(end_day, "%Y-%m-%d").date() - timedelta(days=max(1, days) - 1)))[:10]
+    else:
+        end_day = str(today + timedelta(days=1))[:10]
+        start_day = str(today - timedelta(days=max(1, days) - 1))[:10]
     items = fetch_announcements(start_day, end_day, stock_list=symbols)
     stats: dict[str, Any] = upsert_items(db, items)
     stats["start"] = start_day
