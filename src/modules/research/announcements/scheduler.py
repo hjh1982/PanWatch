@@ -15,6 +15,41 @@ from . import service
 logger = logging.getLogger(__name__)
 
 
+def _refresh(days: int) -> dict:
+    db = SessionLocal()
+    try:
+        return service.refresh(db, days=days)
+    finally:
+        db.close()
+
+
+async def run_daily(*, days: int = 2, analyze_limit: int = 10) -> dict:
+    """抓取 → AI 解读 → 推送摘要；定时任务与手动触发共用。"""
+    result: dict = {"refresh": await asyncio.to_thread(_refresh, days)}
+    db = SessionLocal()
+    try:
+        if analyze_limit:
+            try:
+                client = get_configured_failover_client(db)
+                result["analyze"] = await service.analyze_recent(
+                    db,
+                    client,
+                    days=days,
+                    limit=analyze_limit,
+                )
+            except Exception as exc:
+                logger.warning("[公告] AI 解读跳过: %s", exc)
+                result["analyze"] = {"error": str(exc)}
+        try:
+            result["push"] = await service.push_digest(db, days=1)
+        except Exception as exc:
+            logger.warning("[公告] 摘要推送失败: %s", exc)
+            result["push"] = {"error": str(exc)}
+    finally:
+        db.close()
+    return result
+
+
 class AnnouncementScheduler:
     def __init__(
         self,
@@ -31,38 +66,8 @@ class AnnouncementScheduler:
         self.analyze_limit = max(0, int(analyze_limit))
         self._running = False
 
-    def _refresh(self) -> dict:
-        db = SessionLocal()
-        try:
-            return service.refresh(db, days=self.days)
-        finally:
-            db.close()
-
     async def run_once(self) -> dict:
-        stats = await asyncio.to_thread(self._refresh)
-        result: dict = {"refresh": stats}
-        db = SessionLocal()
-        try:
-            if self.analyze_limit:
-                try:
-                    client = get_configured_failover_client(db)
-                    result["analyze"] = await service.analyze_recent(
-                        db,
-                        client,
-                        days=self.days,
-                        limit=self.analyze_limit,
-                    )
-                except Exception as exc:
-                    logger.warning("[公告] AI 解读跳过: %s", exc)
-                    result["analyze"] = {"error": str(exc)}
-            try:
-                result["push"] = await service.push_digest(db, days=1)
-            except Exception as exc:
-                logger.warning("[公告] 摘要推送失败: %s", exc)
-                result["push"] = {"error": str(exc)}
-        finally:
-            db.close()
-        return result
+        return await run_daily(days=self.days, analyze_limit=self.analyze_limit)
 
     async def _job(self):
         if self._running:

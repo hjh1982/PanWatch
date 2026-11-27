@@ -144,3 +144,20 @@ export function pushAnnouncementDigest(days = 1): Promise<{ channels: number; re
     body: JSON.stringify({ days }),
   })
 }
+
+export interface AnnouncementRunResult {
+  refresh: { fetched: number; inserted: number; updated: number; start: string; end: string; stats: AnnouncementStats }
+  analyze?: { candidates?: number; analyzed?: number; failed?: number; error?: string }
+  push?: { channels?: number; result?: Record<string, unknown>; error?: string }
+}
+
+export function runAnnouncements(params: { days?: number; analyzeLimit?: number } = {}): Promise<AnnouncementRunResult> {
+  return fetchAPI<AnnouncementRunResult>(`/announcements/run`, {
+    method: 'POST',
+    body: JSON.stringify({
+      days: params.days ?? 2,
+      analyze_limit: params.analyzeLimit ?? 10,
+    }),
+    timeoutMs: 240000,
+  })
+}

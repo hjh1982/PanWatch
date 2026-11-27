@@ -14,6 +14,7 @@ from src.platform.persistence.database import SessionLocal, get_db
 from src.web.errors import ai_api_error
 
 from . import service
+from .scheduler import run_daily
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -38,6 +39,11 @@ class AnalyzeOneRequest(BaseModel):
 
 class PushRequest(BaseModel):
     days: int = Field(default=1, ge=1, le=7)
+
+
+class RunRequest(BaseModel):
+    days: int = Field(default=2, ge=1, le=30)
+    analyze_limit: int = Field(default=10, ge=0, le=50)
 
 
 @router.get("")
@@ -103,6 +109,12 @@ def _refresh_blocking(days: int, symbols: list[str] | None) -> dict:
 async def refresh_announcements(req: RefreshRequest):
     """抓取并分类最近 N 天公告（只落库，不调用 AI）。"""
     return await asyncio.to_thread(_refresh_blocking, req.days, req.symbols)
+
+
+@router.post("/run")
+async def run_announcements(req: RunRequest):
+    """手动执行每日流程：抓取 → AI 解读 → 推送摘要。"""
+    return await run_daily(days=req.days, analyze_limit=req.analyze_limit)
 
 
 @router.post("/analyze")

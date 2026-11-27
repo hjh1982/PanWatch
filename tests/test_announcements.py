@@ -250,3 +250,35 @@ class TestAnalysis:
         stats = service.refresh(db, days=2)
         assert stats["inserted"] == 1
         assert db.query(service.AnnouncementRecord).count() == 1
+
+
+class TestRunDaily:
+    def test_pipeline_refresh_analyze_push(self, db, monkeypatch):
+        """手动/定时共用流程：抓取 → 解读 → 推送"""
+        from src.modules.research.announcements import scheduler
+
+        calls = {}
+
+        def fake_refresh(days):
+            calls["refresh_days"] = days
+            return {"fetched": 2, "inserted": 1, "updated": 1}
+
+        async def fake_analyze(_db, _client, *, days, limit):
+            calls["analyze"] = (days, limit)
+            return {"candidates": 1, "analyzed": 1, "failed": 0}
+
+        async def fake_push(_db, *, days):
+            calls["push_days"] = days
+            return {"channels": 1, "result": {"success": True}}
+
+        monkeypatch.setattr(scheduler, "SessionLocal", lambda: db)
+        monkeypatch.setattr(scheduler, "_refresh", fake_refresh)
+        monkeypatch.setattr(scheduler, "get_configured_failover_client", lambda _db: object())
+        monkeypatch.setattr(service, "analyze_recent", fake_analyze)
+        monkeypatch.setattr(service, "push_digest", fake_push)
+
+        result = asyncio.run(scheduler.run_daily(days=2, analyze_limit=10))
+        assert result["refresh"]["inserted"] == 1
+        assert result["analyze"]["analyzed"] == 1
+        assert result["push"]["channels"] == 1
+        assert calls == {"refresh_days": 2, "analyze": (2, 10), "push_days": 1}

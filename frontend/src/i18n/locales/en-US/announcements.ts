@@ -43,6 +43,7 @@ export const announcements = {
     routine: 'Routine notice',
   },
   actions: {
+    run: 'Run now',
     refresh: 'Refresh',
     analyze: 'AI analysis',
     reanalyze: 'Re-analyze',
@@ -94,6 +95,7 @@ export const announcements = {
     analyzedEmpty: 'No important notices awaiting analysis',
     analyzedOne: 'AI analysis finished',
     pushed: 'Digest pushed to {{channels}} channel(s)',
+    runDone: 'Done: fetched {{fetched}}, inserted {{inserted}}, analyzed {{analyzed}}, pushed to {{channels}} channel(s)',
     pushFailed: 'Push failed, check the notification channel settings',
   },
 } as const satisfies TranslationShape<typeof zhAnnouncements>

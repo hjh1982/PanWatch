@@ -40,6 +40,7 @@ export const announcements = {
     routine: '例行公告',
   },
   actions: {
+    run: '一键执行',
     refresh: '刷新数据',
     analyze: 'AI 解读',
     reanalyze: '重新解读',
@@ -91,6 +92,7 @@ export const announcements = {
     analyzedEmpty: '没有待解读的重要公告',
     analyzedOne: 'AI 解读完成',
     pushed: '摘要已推送到 {{channels}} 个渠道',
+    runDone: '已执行：抓取 {{fetched}}、新增 {{inserted}}、解读 {{analyzed}}、推送 {{channels}} 个渠道',
     pushFailed: '推送失败，请检查通知渠道配置',
   },
 } as const

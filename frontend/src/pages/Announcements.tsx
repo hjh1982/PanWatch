@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronRight, ExternalLink, Loader2, Newspaper, RefreshCw, Search, Send, Sparkles } from 'lucide-react'
+import { ChevronRight, ExternalLink, Loader2, Newspaper, Play, RefreshCw, Search, Send, Sparkles } from 'lucide-react'
 import {
   analyzeAnnouncement,
   analyzeAnnouncements,
@@ -10,6 +10,7 @@ import {
   listAnnouncements,
   pushAnnouncementDigest,
   refreshAnnouncements,
+  runAnnouncements,
   type AnnouncementDigest,
   type AnnouncementItem,
   type AnnouncementStats,
@@ -94,7 +95,7 @@ export default function Announcements() {
   const [stats, setStats] = useState<AnnouncementStats | null>(null)
   const [digest, setDigest] = useState<AnnouncementDigest | null>(null)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState<'refresh' | 'analyze' | 'push' | null>(null)
+  const [busy, setBusy] = useState<'run' | 'refresh' | 'analyze' | 'push' | null>(null)
   const [analyzingCode, setAnalyzingCode] = useState<string | null>(null)
   const [detail, setDetail] = useState<AnnouncementItem | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -210,6 +211,27 @@ export default function Announcements() {
       toast(errorMessage(error), 'error')
     } finally {
       setDetailLoading(false)
+    }
+  }
+
+  const handleRun = async () => {
+    setBusy('run')
+    try {
+      const result = await runAnnouncements({ days: daysNumber, analyzeLimit: 10 })
+      await Promise.all([load(), loadDigest()])
+      const pushed = Boolean(result.push?.result?.success)
+      const channels = result.push?.channels ?? 0
+      toast(t('toasts.runDone', {
+        fetched: result.refresh.fetched,
+        inserted: result.refresh.inserted,
+        analyzed: result.analyze?.analyzed ?? 0,
+        channels: pushed ? channels : 0,
+      }), 'success')
+      if (!pushed) toast(t('toasts.pushFailed'), 'error')
+    } catch (error) {
+      toast(errorMessage(error), 'error')
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -375,6 +397,10 @@ export default function Announcements() {
               ))}
             </SelectContent>
           </Select>
+          <Button size="sm" disabled={busy !== null} onClick={() => void handleRun()}>
+            {busy === 'run' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {t('actions.run')}
+          </Button>
           <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void handleRefresh()}>
             {busy === 'refresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {t('actions.refresh')}
