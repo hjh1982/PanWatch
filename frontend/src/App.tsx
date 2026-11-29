@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useRef } from 'react'
 import { Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom'
-import { TrendingUp, Bot, ScrollText, Settings, List, Database, Clock, LayoutDashboard, Github, BellRing, Sparkles, Activity, ClipboardCheck, MessageCircle, AreaChart, Newspaper } from 'lucide-react'
+import { TrendingUp, Bot, ScrollText, Settings, List, Database, Clock, LayoutDashboard, LayoutGrid, Github, BellRing, Sparkles, Activity, ClipboardCheck, MessageCircle, AreaChart, Newspaper } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
 import { appApi } from '@panwatch/api/app'
 import { fetchAPI, isAuthenticated } from '@panwatch/api/client'
@@ -20,6 +20,7 @@ import { NotificationBell, NotificationProvider } from '@/components/notificatio
 const {
   LoginPage,
   DashboardPage,
+  MarketMapPage,
   OpportunitiesPage,
   StocksPage,
   EtfSharesPage,
@@ -37,15 +38,16 @@ const {
 
 const NAV_ITEMS: Array<{ to: string; icon: typeof LayoutDashboard; labelKey: NavigationItemKey }> = [
   { to: '/', icon: LayoutDashboard, labelKey: 'home' },
+  { to: '/market-map', icon: LayoutGrid, labelKey: 'marketMap' },
   { to: '/portfolio', icon: List, labelKey: 'portfolio' },
   { to: '/etf-shares', icon: AreaChart, labelKey: 'etfShares' },
+  { to: '/announcements', icon: Newspaper, labelKey: 'announcements' },
   { to: '/assistant', icon: MessageCircle, labelKey: 'assistant' },
   { to: '/opportunities', icon: Sparkles, labelKey: 'opportunities' },
   { to: '/paper-trading', icon: Activity, labelKey: 'paperTrading' },
   { to: '/alerts', icon: BellRing, labelKey: 'alerts' },
   { to: '/agents', icon: Bot, labelKey: 'agents' },
   { to: '/evaluations', icon: ClipboardCheck, labelKey: 'evaluations' },
-  { to: '/announcements', icon: Newspaper, labelKey: 'announcements' },
   { to: '/history', icon: Clock, labelKey: 'history' },
   { to: '/datasources', icon: Database, labelKey: 'dataSources' },
   { to: '/settings', icon: Settings, labelKey: 'settings' },
@@ -99,10 +101,11 @@ function App() {
     icon: item.icon,
     label: t(`navigation:items.${item.labelKey}`),
   }))
-  const desktopPrimaryNavItems = navItems.slice(0, 6)
-  const desktopMoreNavItems = navItems.slice(6)
-  const mobilePrimaryNavItems = navItems.slice(0, 6)
-  const mobileMoreNavItems = navItems.slice(6)
+  const PRIMARY_NAV_COUNT = 8
+  const desktopPrimaryNavItems = navItems.slice(0, PRIMARY_NAV_COUNT)
+  const desktopMoreNavItems = navItems.slice(PRIMARY_NAV_COUNT)
+  const mobilePrimaryNavItems = navItems.slice(0, PRIMARY_NAV_COUNT)
+  const mobileMoreNavItems = navItems.slice(PRIMARY_NAV_COUNT)
 
   useEffect(() => {
     appApi.version()
@@ -173,6 +176,8 @@ function App() {
                   <NavLink
                     key={to}
                     to={to}
+                    title={label}
+                    aria-label={label}
                     className="relative"
                     onMouseEnter={() => preloadRoute(to)}
                     onFocus={() => preloadRoute(to)}
@@ -185,14 +190,14 @@ function App() {
                       }`}
                     />
                     <span
-                      className={`relative px-1.5 py-2 rounded-xl text-[12px] font-medium transition-all flex items-center gap-1 whitespace-nowrap lg:px-3.5 lg:text-[13px] lg:gap-1.5 ${
+                      className={`relative px-1.5 py-2 rounded-xl text-[12px] font-medium transition-all flex items-center gap-1 whitespace-nowrap lg:px-2 lg:text-[11px] xl:px-3.5 xl:text-[13px] xl:gap-1.5 ${
                         isActive
                           ? 'text-foreground'
                           : 'text-muted-foreground hover:text-foreground hover:bg-accent'
                       }`}
                     >
                       <Icon className={`w-3.5 h-3.5 lg:w-4 lg:h-4 ${isActive ? 'text-primary' : ''}`} />
-                      {label}
+                      <span className="hidden lg:inline">{label}</span>
                     </span>
                   </NavLink>
                 )
@@ -277,14 +282,14 @@ function App() {
                 to={to}
                 onMouseEnter={() => preloadRoute(to)}
                 onFocus={() => preloadRoute(to)}
-                className={`flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 rounded-xl transition-all ${
+                className={`flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 rounded-xl transition-all ${
                   isActive
                     ? 'text-primary bg-primary/8 ring-1 ring-primary/15'
                     : 'text-muted-foreground hover:bg-accent/30'
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-medium">{label}</span>
+                <span className="whitespace-nowrap text-[9px] font-medium">{label}</span>
               </NavLink>
             )
           })}
@@ -302,6 +307,7 @@ function App() {
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/market-map" element={<MarketMapPage />} />
               <Route path="/opportunities" element={<OpportunitiesPage />} />
               <Route path="/portfolio" element={<StocksPage />} />
               <Route path="/etf-shares" element={<EtfSharesPage />} />

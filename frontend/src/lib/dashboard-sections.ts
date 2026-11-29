@@ -4,7 +4,6 @@ export const DASHBOARD_SECTION_IDS = [
   'commodities',
   'fearGreed',
   'defensiveTop',
-  'marketMap',
   'announcements',
   'calendar',
   'important',

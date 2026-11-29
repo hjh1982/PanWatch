@@ -333,7 +333,6 @@ export const configuration = {
         commodities: { label: 'Commodities & macro', description: 'Oil, gold and other macro assets' },
         fearGreed: { label: 'A-share fear & greed', description: 'Market sentiment percentile and recent trend' },
         defensiveTop: { label: 'Dividend giants', description: 'Topping watch for Shenhua, Yangtze Power and ICBC' },
-        marketMap: { label: 'Market map', description: 'Sector market cap and breadth' },
         announcements: { label: 'Holding announcements', description: 'Latest announcements for your holdings' },
         calendar: { label: 'Event calendar', description: 'Upcoming dividends, lock-up expiries and earnings' },
         important: { label: 'Important today', description: 'Moves and triggered signals in holdings and watchlist' },

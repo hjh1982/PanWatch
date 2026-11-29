@@ -330,7 +330,6 @@ export const configuration = {
         commodities: { label: '大宗商品与宏观', description: '原油、黄金等大类资产行情' },
         fearGreed: { label: 'A股恐贪', description: '市场情绪百分位与近期走势' },
         defensiveTop: { label: '高股息三巨头', description: '神华/长电/工行做头观察' },
-        marketMap: { label: '大盘云图', description: '行业市值与涨跌分布' },
         announcements: { label: '持仓公告', description: '持仓股票的最新公告' },
         calendar: { label: '事件日历', description: '分红、解禁、财报等未来事件' },
         important: { label: '今日要紧事', description: '持仓与自选异动、触发信号' },

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { MouseEvent as ReactMouseEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { LayoutGrid } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { MarketMapItem, MarketMapSnapshot } from '@panwatch/api'
@@ -25,6 +25,8 @@ interface Props {
   loading: boolean
   error: boolean
   onSelectStock: (symbol: string, market: string, name: string) => void
+  heightClassName?: string
+  headerActions?: ReactNode
 }
 
 interface IndustryGroup {
@@ -100,7 +102,7 @@ function groupChange(items: MarketMapItem[]): number | null {
   return weight > 0 ? weighted / weight : null
 }
 
-export default function MarketCloudMap({ data, loading, error, onSelectStock }: Props) {
+export default function MarketCloudMap({ data, loading, error, onSelectStock, heightClassName = 'h-[300px] w-full md:h-[420px]', headerActions }: Props) {
   const { t, i18n } = useTranslation('configuration')
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string
   const { palette } = useMarketColors()
@@ -363,10 +365,11 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock }: 
               total: stats?.total ?? items.length,
             })}
           </span>
+          {headerActions && <span className="flex items-center gap-3">{headerActions}</span>}
         </div>
       </div>
 
-      <div ref={containerRef} className="relative h-[300px] w-full md:h-[420px]">
+      <div ref={containerRef} className={`relative w-full ${heightClassName}`}>
         {items.length === 0 ? (
           <div className="flex h-full items-center justify-center px-4 text-center text-[12px] text-[#8f8f8f]">
             {loading
