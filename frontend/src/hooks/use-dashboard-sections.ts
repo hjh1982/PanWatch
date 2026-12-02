@@ -1,7 +1,9 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import {
+  DASHBOARD_SECTIONS_MIGRATION_KEY,
   DASHBOARD_SECTIONS_STORAGE_KEY,
   DEFAULT_DASHBOARD_SECTIONS,
+  migrateDashboardSections,
   normalizeDashboardSections,
   type DashboardSectionId,
 } from '@/lib/dashboard-sections'
@@ -12,6 +14,12 @@ export function useDashboardSections() {
     DASHBOARD_SECTIONS_STORAGE_KEY,
     DEFAULT_DASHBOARD_SECTIONS,
   )
+
+  useEffect(() => {
+    if (localStorage.getItem(DASHBOARD_SECTIONS_MIGRATION_KEY)) return
+    localStorage.setItem(DASHBOARD_SECTIONS_MIGRATION_KEY, '1')
+    setSections((prev) => migrateDashboardSections(prev) ?? prev)
+  }, [setSections])
 
   const visible = useMemo(
     () => new Set(normalizeDashboardSections(sections)),

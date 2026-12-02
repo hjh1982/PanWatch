@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { dashboardApi, discoveryApi, fetchAPI, homeApi, portfolioApi } from '@panwatch/api'
 import DashboardPage from '@/pages/Dashboard'
 import { MarketColorProvider } from '@/hooks/use-market-colors'
-import { DASHBOARD_SECTIONS_STORAGE_KEY } from '@/lib/dashboard-sections'
+import { DASHBOARD_SECTIONS_MIGRATION_KEY, DASHBOARD_SECTIONS_STORAGE_KEY } from '@/lib/dashboard-sections'
 
 vi.mock('@panwatch/api', () => ({
   dashboardApi: {
@@ -33,6 +33,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   localStorage.setItem('panwatch_onboarding_completed', 'true')
   localStorage.setItem(DASHBOARD_SECTIONS_STORAGE_KEY, JSON.stringify(['defensiveTop']))
+  localStorage.setItem(DASHBOARD_SECTIONS_MIGRATION_KEY, '1')
   for (const api of [dashboardApi, discoveryApi, homeApi, portfolioApi]) {
     for (const method of Object.values(api)) vi.mocked(method).mockReturnValue(new Promise(() => {}))
   }
