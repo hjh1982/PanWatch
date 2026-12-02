@@ -11,6 +11,7 @@ from src.platform.ai.ai_failover import get_configured_failover_client
 from src.platform.persistence.database import SessionLocal as MainSessionLocal
 
 from . import service
+from . import buyback
 from .storage import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,11 @@ async def run_daily(*, days: int = 2, analyze_limit: int = 10) -> dict:
             except Exception as exc:
                 logger.warning("[公告] AI 解读跳过: %s", exc)
                 result["analyze"] = {"error": str(exc)}
+        try:
+            result["buyback"] = await asyncio.to_thread(buyback.sync_recent, days=days, limit=30)
+        except Exception as exc:
+            logger.warning("[公告] 回购注销同步失败: %s", exc)
+            result["buyback"] = {"error": str(exc)}
         try:
             result["push"] = await service.push_digest(db, days=1)
         except Exception as exc:

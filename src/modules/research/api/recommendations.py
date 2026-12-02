@@ -1,10 +1,12 @@
 """推荐相关 API（入场候选榜）。"""
 
+import asyncio
 from datetime import datetime, timezone
 import logging
 import threading
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
 
 from src.modules.strategy.entry_candidates import (
     evaluate_entry_candidate_outcomes,
@@ -26,6 +28,8 @@ from src.modules.strategy.strategy_engine import (
 )
 from src.modules.strategy.factor_eval import evaluate_factor_ic
 from src.modules.research import cash_option_service
+from src.modules.research.announcements import buyback
+from src.modules.research.announcements.storage import get_announcement_db
 from src.modules.research.signal_explain import enrich_signal
 from src.platform.persistence.database import SessionLocal
 from src.platform.persistence.models import StrategySignalRun
@@ -374,3 +378,25 @@ def get_cash_option_events(force: bool = Query(False, description="是否跳过�
 @router.post("/cash-options/refresh")
 def refresh_cash_option_events():
     return cash_option_service.get_payload(force=True)
+
+
+@router.get("/buyback-cancellations")
+def get_buyback_cancellations(
+    days: int = Query(default=30, ge=1, le=180),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_announcement_db),
+):
+    """回购注销机会：按公司取最新公告，含比例、金额与进度。"""
+    return buyback.list_events(db, days=days, limit=limit)
+
+
+@router.post("/buyback-cancellations/refresh")
+async def refresh_buyback_cancellations(
+    days: int = Query(default=30, ge=1, le=180),
+    db: Session = Depends(get_announcement_db),
+):
+    """补全文并重新解析近期回购注销公告。"""
+    stats = await asyncio.to_thread(buyback.sync_recent, days=days, limit=80)
+    payload = buyback.list_events(db, days=days)
+    payload["sync"] = stats
+    return payload

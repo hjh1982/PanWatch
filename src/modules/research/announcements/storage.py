@@ -54,7 +54,19 @@ def get_announcement_db():
 def init_announcements_db() -> None:
     """建表，并把主库遗留的 announcement_records 一次性搬过来。"""
     AnnouncementBase.metadata.create_all(bind=engine)
+    _ensure_buyback_columns()
     _migrate_legacy_table()
+
+
+def _ensure_buyback_columns() -> None:
+    conn = sqlite3.connect(DB_PATH, timeout=SQLITE_BUSY_TIMEOUT_MS / 1_000)
+    try:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(buyback_cancel_records)")}
+        if "progress_pct" not in columns:
+            conn.execute("ALTER TABLE buyback_cancel_records ADD COLUMN progress_pct FLOAT")
+            conn.commit()
+    finally:
+        conn.close()
 
 
 def _migrate_legacy_table() -> None:

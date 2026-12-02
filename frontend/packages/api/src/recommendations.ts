@@ -369,6 +369,35 @@ export interface CashOptionPayload {
   }>
 }
 
+export type BuybackProgress = 'completed' | 'implementing' | 'pending_agm' | 'board' | 'announced'
+
+export interface BuybackCancelEvent {
+  art_code: string
+  code: string
+  name: string
+  title: string
+  notice_date: string
+  ratio_pct: number | null
+  amount_yuan: number | null
+  progress_pct: number | null
+  progress: BuybackProgress
+  url: string
+}
+
+export interface BuybackCancelPayload {
+  as_of: string
+  days: number
+  count: number
+  summary: Record<BuybackProgress, number>
+  items: BuybackCancelEvent[]
+  sync?: {
+    candidates: number
+    fulltext_fetched: number
+    failed: number
+    saved: number
+  }
+}
+
 const appendQuery = (q: URLSearchParams, key: string, value: unknown) => {
   if (value == null) return
   if (typeof value === 'string') {
@@ -579,5 +608,14 @@ export const recommendationsApi = {
     fetchAPI<CashOptionPayload>('/recommendations/cash-options/refresh', {
       method: 'POST',
       timeoutMs: 120000,
+    }),
+
+  getBuybackCancellations: (days = 30) =>
+    fetchAPI<BuybackCancelPayload>(`/recommendations/buyback-cancellations?days=${days}`),
+
+  refreshBuybackCancellations: (days = 30) =>
+    fetchAPI<BuybackCancelPayload>(`/recommendations/buyback-cancellations/refresh?days=${days}`, {
+      method: 'POST',
+      timeoutMs: 180000,
     }),
 }

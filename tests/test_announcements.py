@@ -283,6 +283,7 @@ class TestRunDaily:
         monkeypatch.setattr(scheduler, "SessionLocal", lambda: db)
         monkeypatch.setattr(scheduler, "_refresh", fake_refresh)
         monkeypatch.setattr(scheduler, "_build_ai_client", lambda: object())
+        monkeypatch.setattr(scheduler.buyback, "sync_recent", lambda **_: {"saved": 1})
         monkeypatch.setattr(service, "analyze_recent", fake_analyze)
         monkeypatch.setattr(service, "push_digest", fake_push)
 

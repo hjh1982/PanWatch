@@ -15,6 +15,7 @@ import { useLocalStorage } from '@/lib/utils'
 import StockInsightModal from '@panwatch/biz-ui/components/stock-insight-modal'
 import FactorWeightsPanel from '@/components/FactorWeightsPanel'
 import CashOptionPanel from '@/components/CashOptionPanel'
+import BuybackCancelPanel from '@/components/BuybackCancelPanel'
 import SignalScoreShareCard from '@/components/SignalScoreShareCard'
 
 type SourceFilter = 'all' | 'market_scan' | 'watchlist' | 'mixed'
@@ -211,7 +212,7 @@ const regimeToneClass = (regime?: string) => {
 export default function OpportunitiesPage() {
   const { t } = useTranslation('configuration')
   const oppT = t as unknown as (key: string, options?: Record<string, unknown>) => string
-  const [tab, setTab] = useLocalStorage<'signals' | 'cashOption'>('panwatch_opportunities_tab_v1', 'signals')
+  const [tab, setTab] = useLocalStorage<'signals' | 'cashOption' | 'buyback'>('panwatch_opportunities_tab_v1', 'signals')
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -520,7 +521,9 @@ export default function OpportunitiesPage() {
           <p className="text-[12px] text-muted-foreground mt-1">
             {tab === 'cashOption'
               ? oppT('opportunities.cashOption.subtitle')
-              : oppT('opportunities.subtitle')}
+              : tab === 'buyback'
+                ? oppT('opportunities.buyback.subtitle')
+                : oppT('opportunities.subtitle')}
           </p>
         </div>
         {tab === 'signals' && (
@@ -557,9 +560,19 @@ export default function OpportunitiesPage() {
         >
           {oppT('opportunities.cashOption.tabCashOption')}
         </button>
+        <button
+          type="button"
+          onClick={() => setTab('buyback')}
+          aria-pressed={tab === 'buyback'}
+          className={`rounded-md px-3 py-1.5 text-[12px] transition-colors ${tab === 'buyback' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+        >
+          {oppT('opportunities.buyback.tab')}
+        </button>
       </div>
 
       {tab === 'cashOption' && <CashOptionPanel />}
+
+      {tab === 'buyback' && <BuybackCancelPanel />}
 
       {tab === 'signals' && (
         <>
