@@ -141,7 +141,7 @@ export function HoldingAnnouncementsCard({ names, ready = true }: { names: strin
         <div className="py-8 text-center text-[12px] text-muted-foreground">{stockT('stocksPage.messages.noHoldingAnnouncements')}</div>
       ) : (
         <>
-          <div className="scrollbar max-h-[320px] space-y-4 overflow-y-auto pr-1">
+          <div className="scrollbar max-h-[190px] space-y-4 overflow-y-auto pr-1">
             {pages[page - 1]?.map(g => (
               <div key={`${g.date}__${g.stock}`}>
                 <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -282,7 +282,7 @@ export function PortfolioCalendarCard() {
       ) : groups.length === 0 ? (
         <div className="py-8 text-center text-[12px] text-muted-foreground">{stockT('stocksPage.messages.noCalendarEvents')}</div>
       ) : (
-        <div className="scrollbar max-h-[320px] space-y-4 overflow-y-auto pr-1">
+        <div className="scrollbar max-h-[190px] space-y-4 overflow-y-auto pr-1">
           {groups.map(g => {
             const d = new Date(`${g.date}T00:00:00`)
             const weekday = stockT(weekdayKeys[d.getDay()])

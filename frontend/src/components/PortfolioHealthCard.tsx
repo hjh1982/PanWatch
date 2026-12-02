@@ -166,7 +166,7 @@ export default function PortfolioHealthCard() {
             {diagLoading ? dashboardT('dashboard.loading') : dashboardT('dashboard.noHoldingsHealth')}
           </div>
         ) : (
-          <div className="space-y-3 text-[12px]">
+          <div className="scrollbar max-h-[230px] space-y-3 overflow-y-auto pr-1 text-[12px]">
             {/* 图例行:色块 + 我的组合/基准收益 + 超额 chip */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex items-center gap-3">

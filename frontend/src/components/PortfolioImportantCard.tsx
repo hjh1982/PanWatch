@@ -191,7 +191,7 @@ export default function PortfolioImportantCard() {
             <div className="py-6 text-center text-[12px] text-muted-foreground">{dashboardT('dashboard.noSignal')}</div>
           )
         ) : (
-          <div className="divide-y divide-border/40">
+          <div className="scrollbar max-h-[200px] divide-y divide-border/40 overflow-y-auto pr-1">
             {feed.map((it, i) => {
               const badgeLabels: Record<string, string> = { alert: dashboardT('dashboard.feed.alert'), holding: dashboardT('dashboard.feed.holding'), watch: dashboardT('dashboard.feed.watch'), risk: dashboardT('dashboard.feed.risk') }
               const badgeClasses: Record<string, string> = { alert: 'bg-rose-500/15 text-rose-500', holding: 'bg-emerald-500/15 text-emerald-500', watch: 'bg-accent text-muted-foreground', risk: 'bg-amber-500/15 text-amber-600' }
