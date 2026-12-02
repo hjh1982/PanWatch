@@ -40,6 +40,7 @@ export interface MarketMapItem {
   total_market_value: number | null
   industry: string | null
   change_amount?: number | null
+  amount?: number | null
 }
 
 export interface MarketMapStats {
@@ -48,6 +49,7 @@ export interface MarketMapStats {
   flat: number
   down: number
   amount: number | null
+  market_value?: number | null
   as_of: number | null
 }
 
@@ -56,11 +58,32 @@ export interface MarketMapSnapshot {
   stats: MarketMapStats
 }
 
+export interface EtfIndexRankItem {
+  index: string
+  change_pct: number
+  etf_count: number
+  url: string
+}
+
+export interface EtfIndexRankSnapshot {
+  gainers: EtfIndexRankItem[]
+  losers: EtfIndexRankItem[]
+  index_count: number
+  etf_count: number
+}
+
 export const discoveryApi = {
   marketMap: (params?: { market?: 'CN'; limit?: number }) =>
     fetchAPI<MarketMapSnapshot>(
       withQuery('/discovery/market-map', {
         market: params?.market,
+        limit: params?.limit,
+      })
+    ),
+
+  etfIndexRank: (params?: { limit?: number }) =>
+    fetchAPI<EtfIndexRankSnapshot>(
+      withQuery('/discovery/etf-index-rank', {
         limit: params?.limit,
       })
     ),

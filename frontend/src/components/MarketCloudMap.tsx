@@ -64,6 +64,14 @@ function capOf(item: MarketMapItem): number {
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
+function amountOf(item: MarketMapItem): number {
+  const value = Number(item.amount)
+  return Number.isFinite(value) && value > 0 ? value : 0
+}
+
+type SizeMode = 'cap' | 'amount'
+type SizeOf = (item: MarketMapItem) => number
+
 function hexToRgb(hex: string): [number, number, number] | null {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex)
   if (!match) return null
@@ -89,17 +97,17 @@ function tileColors(pct: number, palette: MarketColorPalette): { background: str
   return { background: mixHex(PANEL_BG, tone.bright, 0.32 + strength * 0.6), color: '#f5f5f5' }
 }
 
-function groupChange(items: MarketMapItem[]): number | null {
+function groupChange(items: MarketMapItem[], sizeOf: SizeOf): number | null {
   let weighted = 0
-  let weight = 0
+  let total = 0
   for (const item of items) {
     const pct = changeOf(item)
-    const cap = capOf(item)
-    if (!Number.isFinite(pct) || cap <= 0) continue
-    weighted += pct * cap
-    weight += cap
+    const weight = sizeOf(item)
+    if (!Number.isFinite(pct) || weight <= 0) continue
+    weighted += pct * weight
+    total += weight
   }
-  return weight > 0 ? weighted / weight : null
+  return total > 0 ? weighted / total : null
 }
 
 export default function MarketCloudMap({ data, loading, error, onSelectStock, heightClassName = 'h-[300px] w-full md:h-[420px]', headerActions }: Props) {
@@ -117,6 +125,7 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
   const [sectorItems, setSectorItems] = useState<MarketMapItem[] | null>(null)
   const [sectorLoading, setSectorLoading] = useState(false)
   const [sortDesc, setSortDesc] = useState(true)
+  const [sizeMode, setSizeMode] = useState<SizeMode>('cap')
   const listRef = useRef<HTMLDivElement>(null)
 
   const cancelHide = () => {
@@ -186,6 +195,8 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
   const stats = data?.stats
   const language = i18n.resolvedLanguage || i18n.language
   const otherLabel = tr('dashboard.marketCloud.other')
+  const sizeOf = useMemo<SizeOf>(() => (sizeMode === 'amount' ? amountOf : capOf), [sizeMode])
+  const marketTotal = sizeMode === 'amount' ? stats?.amount : stats?.market_value
 
   const formatCompact = (value: number | null | undefined): string => {
     if (value == null || !Number.isFinite(value) || value <= 0) return '--'
@@ -205,7 +216,7 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
   const groups = useMemo<IndustryGroup[]>(() => {
     const buckets = new Map<string, MarketMapItem[]>()
     for (const item of items) {
-      if (capOf(item) <= 0) continue
+      if (sizeOf(item) <= 0) continue
       const key = item.industry?.trim() || otherLabel
       const bucket = buckets.get(key)
       if (bucket) bucket.push(item)
@@ -214,15 +225,15 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
     return [...buckets.entries()]
       .map(([key, list]) => ({
         key,
-        value: list.reduce((sum, item) => sum + capOf(item), 0),
-        change: groupChange(list),
+        value: list.reduce((sum, item) => sum + sizeOf(item), 0),
+        change: groupChange(list, sizeOf),
         up: list.filter((item) => changeOf(item) > 0.05).length,
         flat: list.filter((item) => Math.abs(changeOf(item)) <= 0.05).length,
         down: list.filter((item) => changeOf(item) < -0.05).length,
-        items: list.slice().sort((a, b) => capOf(b) - capOf(a)),
+        items: list.slice().sort((a, b) => sizeOf(b) - sizeOf(a)),
       }))
       .sort((a, b) => b.value - a.value)
-  }, [items, otherLabel])
+  }, [items, otherLabel, sizeOf])
 
   const layout = useMemo(
     () =>
@@ -230,7 +241,7 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
         groups.map((group) => ({
           key: group.key,
           value: group.value,
-          entries: group.items.map((item) => ({ key: item.symbol, value: capOf(item) })),
+          entries: group.items.map((item) => ({ key: item.symbol, value: sizeOf(item) })),
         })),
         size.width,
         size.height,
@@ -307,8 +318,8 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
       else if (pct > 0) up += 1
       else down += 1
     }
-    return { up, flat, down, change: groupChange(sectorItems) }
-  }, [sectorItems])
+    return { up, flat, down, change: groupChange(sectorItems, sizeOf) }
+  }, [sectorItems, sizeOf])
   const sectorUp = sectorStats?.up ?? hoverGroup?.up ?? 0
   const sectorFlat = sectorStats?.flat ?? hoverGroup?.flat ?? 0
   const sectorDown = sectorStats?.down ?? hoverGroup?.down ?? 0
@@ -333,7 +344,7 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
         : palette.down.bright
 
   return (
-    <div className="relative mb-3 overflow-hidden rounded-xl border border-white/[0.06] bg-[#141414] text-[#e8e8e8] shadow-sm">
+    <div className="relative mb-3 flex h-full w-full flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-[#141414] text-[#e8e8e8] shadow-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/[0.06] px-3 py-2 md:px-4">
         <div className="flex min-w-0 items-center gap-1.5">
           <LayoutGrid className="h-4 w-4 text-[#ff8a3d]" />
@@ -365,6 +376,32 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
               total: stats?.total ?? items.length,
             })}
           </span>
+          <span
+            role="group"
+            aria-label={tr('dashboard.marketCloud.sizeMode')}
+            className="flex items-center rounded-md bg-white/[0.06] p-0.5"
+          >
+            {(
+              [
+                ['cap', tr('dashboard.marketCloud.marketValue')],
+                ['amount', tr('dashboard.marketCloud.amount')],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={sizeMode === mode}
+                onClick={() => setSizeMode(mode)}
+                className={`rounded px-1.5 py-0.5 transition-colors ${
+                  sizeMode === mode
+                    ? 'bg-white/15 text-[#f0f0f0]'
+                    : 'text-[#8f8f8f] hover:text-[#d0d0d0]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
           {headerActions && <span className="flex items-center gap-3">{headerActions}</span>}
         </div>
       </div>
@@ -385,6 +422,9 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
             const active = hoverGroup?.key === rect.key
             const showPct = rect.width >= 96
             const showBreadth = rect.width >= 150
+            const groupValue = meta?.value ?? 0
+            const share = marketTotal && marketTotal > 0 && groupValue > 0 ? (groupValue / marketTotal) * 100 : null
+            const showShare = rect.width >= 110 && share != null
             return (
               <div
                 key={rect.key}
@@ -407,6 +447,19 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
                     style={{ height: rect.headerHeight }}
                   >
                     <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-[#dcdcdc]">{rect.key}</span>
+                    {showShare && share != null && (
+                      <span
+                        className="shrink-0 font-mono text-[9px] text-[#8f8f8f]"
+                        title={tr(
+                          sizeMode === 'amount'
+                            ? 'dashboard.marketCloud.shareOfAmount'
+                            : 'dashboard.marketCloud.shareOfCap',
+                          { pct: share.toFixed(1) },
+                        )}
+                      >
+                        {share.toFixed(1)}%
+                      </span>
+                    )}
                     {showBreadth && (
                       <span className="shrink-0 font-mono text-[9px] text-[#8a8a8a]">
                         {tr('dashboard.marketCloud.groupBreadth', { up: meta?.up ?? 0, down: meta?.down ?? 0 })}

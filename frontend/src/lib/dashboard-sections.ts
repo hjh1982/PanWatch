@@ -2,12 +2,9 @@ export const DASHBOARD_SECTION_IDS = [
   'portfolio',
   'indices',
   'commodities',
-  'fearGreed',
   'defensiveTop',
-  'announcements',
-  'calendar',
-  'important',
-  'health',
+  'marketMap',
+  'etfIndexRank',
   'brief',
 ] as const
 

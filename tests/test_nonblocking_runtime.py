@@ -346,6 +346,7 @@ def test_market_http_retry_timeouts_share_a_single_budget(monkeypatch, path):
         def get(self, *args, **kwargs):
             clock[0] += self.timeout
             raise TimeoutError('slow upstream')
+        request = get
     monkeypatch.setattr(module.httpx, 'Client', Client)
     assert module.market_get('http://example.test', host_key='test', retries=9, timeout=10,
                              total_timeout=12, backoff=0, jitter=0) is None

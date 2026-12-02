@@ -32,6 +32,9 @@ import { browserTimezone } from '@panwatch/base-ui'
 import { applyMarketStatuses, mergePortfolioQuotes, toQuoteMap, type Position, type PortfolioSummary, type QuoteResponse, type DisplayQuote } from '@/lib/portfolio-quotes'
 import { MarketCalendarStatus, type MarketStatus } from '@/components/MarketCalendarStatus'
 import { PortfolioIntradayChart } from '@/components/PortfolioIntradayChart'
+import { HoldingAnnouncementsCard, PortfolioCalendarCard } from '@/components/PortfolioEventCards'
+import PortfolioImportantCard from '@/components/PortfolioImportantCard'
+import PortfolioHealthCard from '@/components/PortfolioHealthCard'
 import type { PortfolioIntradayCurve } from '@panwatch/api'
 import { marketSignTextClass } from '@/lib/market-colors'
 import { calcFeePreview } from '@/lib/trade-fees'
@@ -1523,6 +1526,16 @@ export default function StocksPage() {
     return stocks.length
   }, [stocks])
 
+  const holdingNames = useMemo(
+    () => Array.from(new Set(
+      (portfolio?.accounts || [])
+        .flatMap(a => a.positions)
+        .map(p => p.name)
+        .filter(Boolean),
+    )),
+    [portfolio],
+  )
+
   const toggleAccountExpanded = (id: number) => {
     setExpandedAccounts(prev => {
       const next = new Set(prev)
@@ -1680,6 +1693,20 @@ export default function StocksPage() {
               {lastRefreshTime.toLocaleTimeString(getCurrentLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </span>
           )}
+        </div>
+      </div>
+
+      {/* 持仓头部：公告、事件日历、今日要紧事、组合体检 */}
+      <div className="mb-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <HoldingAnnouncementsCard names={holdingNames} ready={portfolio !== null} />
+        <PortfolioCalendarCard />
+      </div>
+      <div className="mb-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <PortfolioImportantCard />
+        </div>
+        <div className="lg:col-span-5">
+          <PortfolioHealthCard />
         </div>
       </div>
 

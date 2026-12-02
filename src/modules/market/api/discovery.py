@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 
@@ -5,6 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from src.modules.market import etf_index_rank_service
 from src.platform.runtime.config import Settings
 from src.platform.notifications.notifier import get_global_proxy
 from src.platform.marketdata.collectors.discovery_collector import EastMoneyDiscoveryCollector
@@ -276,6 +278,7 @@ def _market_map_item(it) -> dict:
         "total_market_value": it.total_market_value,
         "industry": it.industry,
         "change_amount": it.change_amount,
+        "amount": it.amount,
     }
 
 
@@ -324,6 +327,7 @@ async def get_market_map(market: str = "CN", limit: int = 400):
             "flat": snapshot.flat,
             "down": snapshot.down,
             "amount": snapshot.amount,
+            "market_value": snapshot.market_value,
             "as_of": snapshot.as_of,
         },
     }
@@ -377,6 +381,30 @@ async def get_market_map_sector(industry: str = "", market: str = "CN"):
         if (it.get("industry") or "").strip() == name
     ]
     payload = {"items": items[:500], "count": len(items)}
+    _cache_set(key, payload)
+    return payload
+
+
+@router.get("/etf-index-rank")
+async def get_etf_index_rank(limit: int = 10):
+    """跟踪指数涨跌榜:按跟踪同一指数的 ETF 日涨幅中位数排序(ETF之家)。"""
+
+    limit = max(1, min(int(limit), 20))
+    key = f"etf_index_rank:{limit}"
+    cached = _cache_get(key, ttl_s=60)
+    if cached is not None:
+        return cached
+
+    try:
+        payload = await asyncio.to_thread(
+            etf_index_rank_service.fetch_index_rank, limit
+        )
+    except Exception as e:
+        logger.warning(f"etf_index_rank failed: {type(e).__name__}: {e!r}")
+        raise api_error(
+            503, "etf_index_rank_unavailable", "跟踪指数涨跌榜数据源不可用"
+        ) from e
+
     _cache_set(key, payload)
     return payload
 

@@ -50,7 +50,7 @@ def test_market_get_retries_and_logs_source(monkeypatch, caplog):
         def __exit__(self, *exc):
             return False
 
-        def get(self, *args, **kwargs):
+        def request(self, *args, **kwargs):
             calls["n"] += 1
             raise RuntimeError("boom")
 
@@ -68,3 +68,47 @@ def test_market_get_retries_and_logs_source(monkeypatch, caplog):
     assert any(
         "[src=unit_src]" in r.getMessage() for r in caplog.records
     ), caplog.text
+
+
+def test_market_get_sends_post_form_data(monkeypatch):
+    """国证指数检索等接口要求 POST 表单,market_get 需原样转发 method/data。"""
+    seen = {}
+
+    class _FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"ok": True}
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def request(self, method, url, params=None, data=None):
+            seen.update(method=method, url=url, params=params, data=data)
+            return _FakeResponse()
+
+    monkeypatch.setattr(market_http.httpx, "Client", _FakeClient)
+
+    out = market_http.market_get(
+        "https://example.com/search",
+        host_key="example.com",
+        method="POST",
+        data={"content": "国证信创", "rows": "20"},
+        parse="json",
+    )
+
+    assert out == {"ok": True}
+    assert seen == {
+        "method": "POST",
+        "url": "https://example.com/search",
+        "params": None,
+        "data": {"content": "国证信创", "rows": "20"},
+    }

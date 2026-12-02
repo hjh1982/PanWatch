@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useRef } from 'react'
 import { Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom'
-import { TrendingUp, Bot, ScrollText, Settings, List, Database, Clock, LayoutDashboard, LayoutGrid, Github, BellRing, Sparkles, Activity, ClipboardCheck, MessageCircle, AreaChart, Newspaper } from 'lucide-react'
+import { TrendingUp, Bot, ScrollText, Settings, List, Database, Clock, LayoutDashboard, Github, BellRing, Sparkles, Activity, ClipboardCheck, MessageCircle, AreaChart, Newspaper } from 'lucide-react'
 import { useTheme } from '@/hooks/use-theme'
 import { appApi } from '@panwatch/api/app'
 import { fetchAPI, isAuthenticated } from '@panwatch/api/client'
@@ -20,7 +20,6 @@ import { NotificationBell, NotificationProvider } from '@/components/notificatio
 const {
   LoginPage,
   DashboardPage,
-  MarketMapPage,
   OpportunitiesPage,
   StocksPage,
   EtfSharesPage,
@@ -38,7 +37,6 @@ const {
 
 const NAV_ITEMS: Array<{ to: string; icon: typeof LayoutDashboard; labelKey: NavigationItemKey }> = [
   { to: '/', icon: LayoutDashboard, labelKey: 'home' },
-  { to: '/market-map', icon: LayoutGrid, labelKey: 'marketMap' },
   { to: '/portfolio', icon: List, labelKey: 'portfolio' },
   { to: '/etf-shares', icon: AreaChart, labelKey: 'etfShares' },
   { to: '/announcements', icon: Newspaper, labelKey: 'announcements' },
@@ -307,7 +305,6 @@ function App() {
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<DashboardPage />} />
-              <Route path="/market-map" element={<MarketMapPage />} />
               <Route path="/opportunities" element={<OpportunitiesPage />} />
               <Route path="/portfolio" element={<StocksPage />} />
               <Route path="/etf-shares" element={<EtfSharesPage />} />

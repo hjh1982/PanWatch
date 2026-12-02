@@ -3,7 +3,6 @@ import { lazy } from 'react'
 export const pageLoaders = {
   login: () => import('@/pages/Login'),
   dashboard: () => import('@/pages/Dashboard'),
-  marketMap: () => import('@/pages/MarketMap'),
   stocks: () => import('@/pages/Stocks'),
   etfShares: () => import('@/pages/EtfShares'),
   opportunities: () => import('@/pages/Opportunities'),
@@ -24,7 +23,6 @@ export type RouteKey = keyof typeof pageLoaders
 export const routePages = {
   LoginPage: lazy(pageLoaders.login),
   DashboardPage: lazy(pageLoaders.dashboard),
-  MarketMapPage: lazy(pageLoaders.marketMap),
   StocksPage: lazy(pageLoaders.stocks),
   EtfSharesPage: lazy(pageLoaders.etfShares),
   OpportunitiesPage: lazy(pageLoaders.opportunities),
@@ -43,7 +41,6 @@ export const routePages = {
 const routeMatchers: Array<{ key: RouteKey; matches: (pathname: string) => boolean }> = [
   { key: 'login', matches: pathname => pathname === '/login' },
   { key: 'dashboard', matches: pathname => pathname === '/' },
-  { key: 'marketMap', matches: pathname => pathname === '/market-map' },
   { key: 'stocks', matches: pathname => pathname === '/portfolio' },
   { key: 'etfShares', matches: pathname => pathname === '/etf-shares' },
   { key: 'opportunities', matches: pathname => pathname === '/opportunities' },

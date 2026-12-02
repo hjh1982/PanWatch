@@ -34,6 +34,7 @@ class MarketMapStock:
     total_market_value: float | None
     industry: str | None
     change_amount: float | None = None
+    amount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class MarketMapSnapshot:
     down: int
     amount: float | None
     as_of: int | None
+    market_value: float | None = None
 
 
 def get_market_data():
@@ -141,6 +143,7 @@ class EastMoneyDiscoveryCollector:
                     total_market_value=it.total_market_value,
                     industry=it.industry,
                     change_amount=it.change_amount,
+                    amount=it.amount,
                 )
                 for it in snapshot.stocks
             ],
@@ -150,6 +153,7 @@ class EastMoneyDiscoveryCollector:
             down=snapshot.down,
             amount=snapshot.amount,
             as_of=snapshot.as_of,
+            market_value=snapshot.market_value,
         )
 
     async def fetch_board_stocks(

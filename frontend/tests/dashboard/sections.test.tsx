@@ -53,5 +53,6 @@ it('only renders the homepage sections enabled in settings', async () => {
   expect(screen.getByRole('button', { name: '首页配置' })).toBeTruthy()
   expect(screen.queryByText('今日要紧事')).toBeNull()
   expect(screen.queryByText('组合体检')).toBeNull()
-  expect(screen.queryByText('A股市场恐贪（百分位）')).toBeNull()
+  expect(screen.queryByText('大盘云图')).toBeNull()
+  expect(screen.queryByText('跟踪指数涨跌榜')).toBeNull()
 })

@@ -66,7 +66,7 @@ afterEach(() => {
 describe('MarketCloudMap', () => {
   it('draws one tile per stock and groups them by industry', () => {
     const { container, getAllByText } = renderMap()
-    const tiles = container.querySelectorAll('button')
+    const tiles = container.querySelectorAll('button[aria-label]')
 
     expect(tiles).toHaveLength(snapshot.items.length)
     expect(tiles[0].textContent).toContain('建设银行')
@@ -93,7 +93,7 @@ describe('MarketCloudMap', () => {
 
   it('colors gains with the up palette and losses with the down palette', () => {
     const { container } = renderMap()
-    const [gain, loss] = container.querySelectorAll('button') as NodeListOf<HTMLElement>
+    const [gain, loss] = container.querySelectorAll('button[aria-label]') as NodeListOf<HTMLElement>
 
     expect(gain.style.backgroundColor).toMatch(/^rgb\(/)
     expect(loss.style.backgroundColor).toMatch(/^rgb\(/)
@@ -188,7 +188,7 @@ describe('MarketCloudMap', () => {
     const onSelectStock = vi.fn()
     const { container } = renderMap({ onSelectStock })
 
-    await userEvent.click(container.querySelectorAll('button')[1])
+    await userEvent.click(container.querySelectorAll('button[aria-label]')[1])
     expect(onSelectStock).toHaveBeenCalledWith('601398', 'CN', '工商银行')
   })
 

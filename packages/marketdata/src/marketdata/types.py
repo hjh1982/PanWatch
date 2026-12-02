@@ -105,7 +105,7 @@ class HotBoard:
 
 @dataclass(frozen=True)
 class MarketMapStock:
-    """大盘星图个股:面积=总市值,颜色=涨跌幅。"""
+    """大盘星图个股:面积按总市值或成交额,颜色=涨跌幅。"""
 
     symbol: str
     market: str
@@ -115,6 +115,7 @@ class MarketMapStock:
     total_market_value: float | None
     industry: str | None
     change_amount: float | None = None
+    amount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,7 @@ class MarketMapSnapshot:
     flat: int
     down: int
     amount: float | None = None
+    market_value: float | None = None
     as_of: int | None = None
 
 

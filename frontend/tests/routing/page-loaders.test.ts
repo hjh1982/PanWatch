@@ -7,7 +7,6 @@ describe('route page loaders', () => {
     expect(Object.keys(pageLoaders)).toEqual([
       'login',
       'dashboard',
-      'marketMap',
       'stocks',
       'etfShares',
       'opportunities',

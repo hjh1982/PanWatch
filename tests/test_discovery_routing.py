@@ -149,8 +149,8 @@ def test_fetch_market_map_uses_marketdata(monkeypatch):
         def market_map(self, *, market="CN", limit=400, proxy=None):
             captured.update(market=market, limit=limit, proxy=proxy)
             return MdSnapshot(
-                stocks=[MdStock("601939", "CN", "建设银行", 10.0, 2.14, 2e11, "银行Ⅱ", 0.25)],
-                total=5304, up=726, flat=73, down=4505, amount=1.5e12, as_of=1793950482,
+                stocks=[MdStock("601939", "CN", "建设银行", 10.0, 2.14, 2e11, "银行Ⅱ", 0.25, 1.2e9)],
+                total=5304, up=726, flat=73, down=4505, amount=1.5e12, market_value=8e12, as_of=1793950482,
             )
 
     monkeypatch.setattr(dc, "get_market_data", lambda: _MD())
@@ -165,6 +165,7 @@ def test_fetch_market_map_uses_marketdata(monkeypatch):
     assert isinstance(stock, dc.MarketMapStock)
     assert (stock.symbol, stock.industry, stock.change_pct) == ("601939", "银行Ⅱ", 2.14)
     assert stock.change_amount == 0.25
+    assert stock.amount == 1.2e9
 
 
 def _route_module():
@@ -175,11 +176,11 @@ def _route_module():
 def _local_snapshot():
     return dc.MarketMapSnapshot(
         stocks=[
-            dc.MarketMapStock("600519", "CN", "贵州茅台", 1700.0, 1.5, 3e11, "白酒Ⅱ", 26.1),
-            dc.MarketMapStock("000001", "CN", "平安银行", None, -0.5, 5e10, "银行Ⅱ"),
+            dc.MarketMapStock("600519", "CN", "贵州茅台", 1700.0, 1.5, 3e11, "白酒Ⅱ", 26.1, 5.5e9),
+            dc.MarketMapStock("000001", "CN", "平安银行", None, -0.5, 5e10, "银行Ⅱ", None, 2e9),
             dc.MarketMapStock("000002", "CN", "无市值", 1.0, 0.0, None, None),
         ],
-        total=5304, up=726, flat=73, down=4505, amount=1.5e12, as_of=1793950482,
+        total=5304, up=726, flat=73, down=4505, amount=1.5e12, market_value=8e12, as_of=1793950482,
     )
 
 
@@ -208,9 +209,10 @@ def test_market_map_route_drops_missing_caps_and_passes_stats(monkeypatch):
     assert [it["symbol"] for it in payload["items"]] == ["600519", "000001"]
     assert payload["items"][0]["industry"] == "白酒Ⅱ"
     assert payload["items"][0]["change_amount"] == 26.1
+    assert payload["items"][0]["amount"] == 5.5e9
     assert payload["stats"] == {
         "total": 5304, "up": 726, "flat": 73, "down": 4505,
-        "amount": 1.5e12, "as_of": 1793950482,
+        "amount": 1.5e12, "market_value": 8e12, "as_of": 1793950482,
     }
     # 第二次命中 90s 缓存,不再取数。
     again = asyncio.run(discovery.get_market_map(market="CN", limit=10))

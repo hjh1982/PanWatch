@@ -85,7 +85,9 @@ def market_get(
     url: str,
     *,
     host_key: str,
+    method: str = "GET",
     params: dict | None = None,
+    data: dict | None = None,
     headers: dict | None = None,
     min_interval_s: float = 0.0,
     timeout: float = 10.0,
@@ -132,7 +134,7 @@ def market_get(
                 trust_env=trust_env,
                 verify=verify,
             ) as client:
-                resp = client.get(url, params=params)
+                resp = client.request(method, url, params=params, data=data)
                 if raise_for_status:
                     resp.raise_for_status()
                 if parse == "json":

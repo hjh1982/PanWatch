@@ -1,22 +1,19 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { dashboardApi, discoveryApi, fetchAPI, homeApi, portfolioApi } from '@panwatch/api'
+import { dashboardApi, discoveryApi, fetchAPI, portfolioApi } from '@panwatch/api'
 import DashboardPage from '@/pages/Dashboard'
 import { MarketColorProvider } from '@/hooks/use-market-colors'
 
 vi.mock('@panwatch/api', () => ({
   dashboardApi: {
-    indices: vi.fn(), commodities: vi.fn(), fearGreed: vi.fn(), defensiveTop: vi.fn(),
-    intradaySnapshot: vi.fn(), watchlist: vi.fn(), portfolioSummary: vi.fn(), marketStatus: vi.fn(),
-    brief: vi.fn(), curate: vi.fn(),
+    indices: vi.fn(), commodities: vi.fn(), defensiveTop: vi.fn(), watchlist: vi.fn(),
+    portfolioSummary: vi.fn(), marketStatus: vi.fn(), brief: vi.fn(),
   },
-  portfolioApi: { diagnostics: vi.fn(), benchmark: vi.fn(), attribution: vi.fn() },
-  discoveryApi: { marketMap: vi.fn(), marketMapSector: vi.fn() },
-  homeApi: { alertHitsToday: vi.fn(), todos: vi.fn() },
+  portfolioApi: { diagnostics: vi.fn(), benchmark: vi.fn() },
+  discoveryApi: { marketMap: vi.fn(), marketMapSector: vi.fn(), etfIndexRank: vi.fn() },
   fetchAPI: vi.fn(),
 }))
-vi.mock('@/components/DiscoveryPanel', () => ({ default: () => null }))
 vi.mock('@panwatch/biz-ui/components/onboarding', () => ({ Onboarding: () => null }))
 
 const payload = {
@@ -33,11 +30,10 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   localStorage.setItem('panwatch_onboarding_completed', 'true')
-  for (const api of [dashboardApi, discoveryApi, homeApi, portfolioApi]) {
+  for (const api of [dashboardApi, discoveryApi, portfolioApi]) {
     for (const method of Object.values(api)) vi.mocked(method).mockReturnValue(new Promise(() => {}))
   }
   vi.mocked(fetchAPI).mockReturnValue(new Promise(() => {}))
-  vi.mocked(dashboardApi.curate).mockResolvedValue({ items: [] })
   vi.mocked(dashboardApi.defensiveTop).mockResolvedValue(payload)
 })
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })

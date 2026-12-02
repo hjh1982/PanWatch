@@ -4,7 +4,6 @@ import { navigation as zhNavigation } from '../zh-CN/navigation'
 export const navigation = {
   items: {
     home: 'Home',
-    marketMap: 'Market map',
     portfolio: 'Portfolio',
     etfShares: 'Statistics',
     opportunities: 'Opportunities',

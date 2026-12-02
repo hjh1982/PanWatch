@@ -1,7 +1,6 @@
 export const navigation = {
   items: {
     home: '首页',
-    marketMap: '大盘云图',
     portfolio: '持仓',
     etfShares: '统计数据',
     opportunities: '机会',

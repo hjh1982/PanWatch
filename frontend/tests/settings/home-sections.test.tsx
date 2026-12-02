@@ -22,28 +22,28 @@ afterEach(() => { cleanup(); localStorage.clear() })
 it('hides a homepage section and can restore all sections', async () => {
   render(<Harness />)
 
-  expect(screen.getByText('已显示 10/10')).toBeTruthy()
+  expect(screen.getByText('已显示 7/7')).toBeTruthy()
   expect(screen.getByRole('switch', { name: '组合速览' }).getAttribute('aria-checked')).toBe('true')
 
   await userEvent.click(screen.getByRole('switch', { name: '组合速览' }))
 
   expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || '[]')).not.toContain('portfolio')
-  expect(screen.getByText('已显示 9/10')).toBeTruthy()
+  expect(screen.getByText('已显示 6/7')).toBeTruthy()
   expect(screen.getByRole('switch', { name: '组合速览' }).getAttribute('aria-checked')).toBe('false')
 
   await userEvent.click(screen.getByRole('button', { name: '全部显示' }))
 
-  expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || '[]')).toHaveLength(10)
+  expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || '[]')).toHaveLength(7)
   expect(screen.getByRole('switch', { name: '组合速览' }).getAttribute('aria-checked')).toBe('true')
 })
 
 it('allows hiding every section and shows the empty counter', async () => {
   render(<Harness />)
 
-  for (const id of ['组合速览', '指数走势', '大宗商品与宏观', 'A股恐贪', '高股息三巨头', '持仓公告', '事件日历', '今日要紧事', '组合体检', '盘前/盘后简报']) {
+  for (const id of ['组合速览', '指数走势', '大宗商品与宏观', '高股息三巨头', '大盘云图', '跟踪指数涨跌榜', '盘前/盘后简报']) {
     await userEvent.click(screen.getByRole('switch', { name: id }))
   }
 
-  expect(screen.getByText('已显示 0/10')).toBeTruthy()
+  expect(screen.getByText('已显示 0/7')).toBeTruthy()
   expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || 'null')).toEqual([])
 })

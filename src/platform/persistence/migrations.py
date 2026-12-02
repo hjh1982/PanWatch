@@ -2171,12 +2171,6 @@ def _m136_paper_trading_settlement(conn: Connection) -> None:
     # outstanding proceeds from historical trades or rewrite realized P&L.
 
 
-def _m137_fear_greed_points(conn: Connection) -> None:
-    from src.platform.persistence.models import FearGreedPoint
-
-    FearGreedPoint.__table__.create(conn, checkfirst=True)
-
-
 def _m138_coal_monthly_points(conn: Connection) -> None:
     from src.platform.persistence.models import CoalMonthlyPoint
 
@@ -2236,7 +2230,6 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(134, "remove_manual_feedback", _m134_remove_manual_feedback),
     Migration(135, "retire_unused_agents", _m135_retire_unused_agents),
     Migration(136, "paper_trading_settlement", _m136_paper_trading_settlement),
-    Migration(137, "fear_greed_points", _m137_fear_greed_points),
     Migration(138, "coal_monthly_points", _m138_coal_monthly_points),
     Migration(139, "coal_monthly_power_profit", _m139_coal_monthly_power_profit),
     Migration(140, "announcement_records", _m140_announcement_records),

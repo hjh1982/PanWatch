@@ -138,11 +138,14 @@ def test_market_map_maps_stocks_and_breadth(monkeypatch):
     assert top.change_pct == 2.14
     assert top.change_amount == 0.25
     assert top.total_market_value == 200000 * 1_000_000
+    assert top.amount == 100000000
     assert out.stocks[0].change_pct == 0
     assert out.stocks[0].industry == "银行Ⅱ"
     # 涨跌家数按全量(不含缺失 meta 的行)统计,而不是按截断后的 limit。
     assert (out.total, out.up, out.flat, out.down) == (3, 1, 1, 1)
     assert out.amount == 600000000.0
+    # 全市场总市值同样按全量行累加(2e11 + 1e11 + 3e11)。
+    assert out.market_value == 600000000000.0
     assert out.as_of == 1793950482
 
 

@@ -259,6 +259,7 @@ class DiscoveryVendor:
         stocks: list[MarketMapStock] = []
         up = flat = down = 0
         amount = 0.0
+        market_value = 0.0
         for row in quotes.get("data") or []:
             if not isinstance(row, str) or "|" not in row:
                 continue  # 个别股票是密文行,跳过
@@ -284,6 +285,8 @@ class DiscoveryVendor:
 
             price = _to_float(parts[12])
             cap = _to_float(parts[14])
+            if cap and cap > 0:
+                market_value += cap * 1_000_000
             delta = _to_float(parts[2])
             name, bk2_index = info
             stocks.append(
@@ -296,6 +299,7 @@ class DiscoveryVendor:
                     total_market_value=cap * 1_000_000 if cap is not None else None,
                     industry=industries.get(bk2_index),
                     change_amount=delta / 100 if delta is not None else None,
+                    amount=turnover,
                 )
             )
 
@@ -309,6 +313,7 @@ class DiscoveryVendor:
             flat=flat,
             down=down,
             amount=amount or None,
+            market_value=market_value or None,
             as_of=int(as_of) if isinstance(as_of, (int, float)) else None,
         )
 
