@@ -1560,6 +1560,24 @@ class CoalPricePoint(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
+class DividendWatchItem(Base):
+    """股息率监控自选列表（A 股）。"""
+
+    __tablename__ = "dividend_watch_items"
+    __table_args__ = (
+        UniqueConstraint("symbol", name="uq_dividend_watch_items_symbol"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    symbol = Column(String(16), nullable=False)
+    name = Column(String, nullable=False, default="")
+    market = Column(String(8), nullable=False, default="CN")
+    committed_payout_ratio = Column(Float)  # 承诺分红比例(%)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class CoalMonthlyPoint(Base):
     """国家统计局月度原煤产量，以及煤炭、电力行业累计利润。"""
 

@@ -179,6 +179,14 @@ const catalog = {
       funds: [],
     },
     {
+      id: 'dividendWatch',
+      label: '股息率监控',
+      category: 'market',
+      available: true,
+      accent: '#0d9488',
+      funds: [],
+    },
+    {
       id: 'usCompare',
       label: '美股收益对比',
       category: 'broad',
@@ -911,6 +919,40 @@ const dividendYieldCurve = {
   ],
 }
 
+const dividendWatchPayload = {
+  group: 'dividendWatch',
+  group_label: '股息率监控',
+  scope: '持仓与自选 A 股的股息率、实际分红比例与承诺分红比例',
+  as_of: '2026-12-01',
+  rows: [
+    {
+      id: 1,
+      symbol: '600900',
+      name: '长江电力',
+      market: 'CN',
+      price: 28.56,
+      dividend_per_share_ttm: 0.92,
+      dividend_yield: 3.22,
+      payout_ratio: 71.5,
+      payout_year: 2025,
+      committed_payout_ratio: 70,
+    },
+    {
+      id: 2,
+      symbol: '601088',
+      name: '中国神华',
+      market: 'CN',
+      price: 49.7,
+      dividend_per_share_ttm: 2.01,
+      dividend_yield: 4.04,
+      payout_ratio: 75.56,
+      payout_year: 2025,
+      committed_payout_ratio: null,
+    },
+  ],
+  coverage: { trading_days: 2, target: 2, complete: true },
+}
+
 const hydropowerCurve = {
   group: 'hydropower',
   group_label: '长电来水发电',
@@ -1157,6 +1199,20 @@ beforeEach(() => {
     }
     if (path.includes('/curve?group=dividendYield')) {
       return Promise.resolve(dividendYieldCurve)
+    }
+    if (path.includes('/curve?group=dividendWatch')) {
+      return Promise.resolve(dividendWatchPayload)
+    }
+    if (String(path) === '/etf-shares/dividend-watch/items') {
+      return Promise.resolve({ id: 3 })
+    }
+    if (String(path).startsWith('/etf-shares/dividend-watch/items/')) {
+      return Promise.resolve({ ok: true, id: 2 })
+    }
+    if (String(path).startsWith('/stocks/search')) {
+      return Promise.resolve([
+        { symbol: '600519', name: '贵州茅台', market: 'CN' },
+      ])
     }
     if (path.includes('/curve?group=goldReserves')) {
       return Promise.resolve(goldReservesCurve)
@@ -1990,6 +2046,112 @@ describe('ETF share tracker page', () => {
           String(call[0]).endsWith('group=dividendYield&days=90'),
         ),
     ).toBe(true)
+  })
+
+  it('renders the per-stock dividend yield monitor with the required columns', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getAllByRole('button', { name: '股息率监控' })[0])
+
+    expect(
+      await screen.findByRole('heading', { name: '股息率监控' }),
+    ).toBeTruthy()
+    expect(screen.getByText('个股股息率')).toBeTruthy()
+    expect(screen.getByText('代码')).toBeTruthy()
+    expect(screen.getByText('名称')).toBeTruthy()
+    expect(screen.getByText('股息率')).toBeTruthy()
+    expect(screen.getByText('实际分红比例')).toBeTruthy()
+    expect(screen.getByText('承诺分红比例')).toBeTruthy()
+    expect(screen.getByText('长江电力')).toBeTruthy()
+    expect(screen.getByText('中国神华')).toBeTruthy()
+    expect(screen.getByText('3.22%')).toBeTruthy()
+    expect(screen.getByText('4.04%')).toBeTruthy()
+    expect(screen.getByText('71.50%')).toBeTruthy()
+    expect(screen.getByText('75.56%')).toBeTruthy()
+    expect(screen.getByText('70.0%')).toBeTruthy()
+    expect(screen.getAllByText('2025 年报')).toHaveLength(2)
+    expect(
+      vi
+        .mocked(fetchAPI)
+        .mock.calls.some((call) =>
+          String(call[0]).includes('group=dividendWatch'),
+        ),
+    ).toBe(true)
+  })
+
+  it('adds a watched stock from search results', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getAllByRole('button', { name: '股息率监控' })[0])
+    await screen.findByText('个股股息率')
+
+    await user.type(
+      screen.getByRole('textbox', {
+        name: '输入代码或名称添加，如 600900 / 长江电力',
+      }),
+      '600519',
+    )
+    await user.click(screen.getByRole('button', { name: '搜索' }))
+
+    await waitFor(() => {
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]) === '/etf-shares/dividend-watch/items' &&
+              (call[1] as { method?: string } | undefined)?.method === 'POST' &&
+              String((call[1] as { body?: string }).body).includes('600519'),
+          ),
+      ).toBe(true)
+    })
+  })
+
+  it('edits the committed payout ratio and removes a watched stock', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getAllByRole('button', { name: '股息率监控' })[0])
+    await screen.findByText('个股股息率')
+
+    await user.click(screen.getAllByTitle('点击填写承诺分红比例')[1])
+    await user.type(screen.getByRole('spinbutton'), '50')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]) === '/etf-shares/dividend-watch/items/2' &&
+              (call[1] as { method?: string } | undefined)?.method === 'PATCH' &&
+              String((call[1] as { body?: string }).body).includes(
+                '"committed_payout_ratio":50',
+              ),
+          ),
+      ).toBe(true)
+    })
+
+    await user.click(screen.getAllByRole('button', { name: '删除' })[1])
+    await user.click(screen.getAllByRole('button', { name: '确认删除' })[0])
+
+    await waitFor(() => {
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]) === '/etf-shares/dividend-watch/items/2' &&
+              (call[1] as { method?: string } | undefined)?.method === 'DELETE',
+          ),
+      ).toBe(true)
+    })
   })
 
   it('renders the SCFI container freight dashboard', async () => {

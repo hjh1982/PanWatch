@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Database, LineChart, Loader2, Pencil, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, Database, LineChart, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { fetchAPI } from '@panwatch/api/client'
 import { Badge } from '@panwatch/base-ui/components/ui/badge'
 import { Button } from '@panwatch/base-ui/components/ui/button'
@@ -187,7 +187,30 @@ interface MetricsPayload {
   sources?: MetricSource[]
 }
 
-type CurveResponse = ShareCurvePayload | MetricsPayload
+type CurveResponse = ShareCurvePayload | MetricsPayload | WatchPayload
+
+interface WatchRow {
+  id: number
+  symbol: string
+  name: string
+  market: string
+  price: number | null
+  dividend_per_share_ttm: number | null
+  dividend_yield: number | null
+  payout_ratio: number | null
+  payout_year: number | null
+  committed_payout_ratio: number | null
+}
+
+interface WatchPayload {
+  group: string
+  group_label: string
+  scope: string
+  as_of: string | null
+  rows: WatchRow[]
+  sources?: MetricSource[]
+  coverage: Coverage
+}
 
 interface CompareItem {
   code: string
@@ -226,6 +249,12 @@ function isMetricsPayload(
   return Boolean(payload && 'metrics' in payload && 'series' in payload)
 }
 
+function isWatchPayload(
+  payload: CurveResponse | null | undefined,
+): payload is WatchPayload {
+  return Boolean(payload && 'rows' in payload)
+}
+
 const etfSharesApi = {
   catalog: () => fetchAPI<Catalog>('/etf-shares/catalog'),
   curve: (group: string, days: number, full = false) =>
@@ -253,6 +282,20 @@ const etfSharesApi = {
       `/etf-shares/coal/points/${encodeURIComponent(originalDay)}`,
       { method: 'PUT', body: JSON.stringify(point) },
     ),
+  addDividendWatch: (symbol: string, name: string) =>
+    fetchAPI<{ id: number }>('/etf-shares/dividend-watch/items', {
+      method: 'POST',
+      body: JSON.stringify({ symbol, name, market: 'CN' }),
+    }),
+  updateDividendWatch: (id: number, committed: number | null) =>
+    fetchAPI<{ id: number }>(`/etf-shares/dividend-watch/items/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ committed_payout_ratio: committed }),
+    }),
+  removeDividendWatch: (id: number) =>
+    fetchAPI<{ ok: boolean }>(`/etf-shares/dividend-watch/items/${id}`, {
+      method: 'DELETE',
+    }),
 }
 
 function localDateString(): string {
@@ -460,6 +503,7 @@ const GROUP_LABEL_KEYS = {
   autoSales: 'etfShares.groups.autoSales',
   usM2Gold: 'etfShares.groups.usM2Gold',
   dividendYield: 'etfShares.groups.dividendYield',
+  dividendWatch: 'etfShares.groups.dividendWatch',
   usCompare: 'etfShares.groups.usCompare',
   aluminum: 'etfShares.groups.aluminum',
   aluminumInventory: 'etfShares.groups.aluminumInventory',
@@ -6979,6 +7023,406 @@ function DividendYieldDashboard({ data }: { data: MetricsPayload }) {
   )
 }
 
+function DividendWatchDashboard({
+  data,
+  onChanged,
+}: {
+  data: WatchPayload
+  onChanged: () => void
+}) {
+  const { t } = useTranslation('configuration')
+  const { toast } = useToast()
+  const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [candidates, setCandidates] = useState<
+    Array<{ symbol: string; name: string; market: string }>
+  >([])
+  const [addingSymbol, setAddingSymbol] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editValue, setEditValue] = useState('')
+  const [savingId, setSavingId] = useState<number | null>(null)
+  const [pendingRemoveId, setPendingRemoveId] = useState<number | null>(null)
+  const [removingId, setRemovingId] = useState<number | null>(null)
+
+  const emptyValue = t('etfShares.dividendWatch.emptyValue')
+  const formatPercent = (value: number | null, digits = 2) =>
+    value == null ? emptyValue : `${value.toFixed(digits)}%`
+
+  const addStock = async (item: { symbol: string; name: string }) => {
+    if (addingSymbol) return
+    setAddingSymbol(item.symbol)
+    try {
+      await etfSharesApi.addDividendWatch(item.symbol, item.name)
+      toast(
+        t('etfShares.dividendWatch.added', { name: item.name || item.symbol }),
+        'success',
+      )
+      setQuery('')
+      setCandidates([])
+      onChanged()
+    } catch (error) {
+      toast(
+        error instanceof Error
+          ? error.message
+          : t('etfShares.dividendWatch.addFailed'),
+        'error',
+      )
+    } finally {
+      setAddingSymbol(null)
+    }
+  }
+
+  const runSearch = async () => {
+    const keyword = query.trim()
+    if (!keyword || searching) return
+    setSearching(true)
+    setCandidates([])
+    setPendingRemoveId(null)
+    try {
+      const items = await fetchAPI<
+        Array<{ symbol: string; name: string; market: string }>
+      >(`/stocks/search?q=${encodeURIComponent(keyword)}&market=CN`)
+      const rows = items.filter((item) => item.market === 'CN').slice(0, 8)
+      if (rows.length === 0) {
+        toast(t('etfShares.dividendWatch.searchEmpty'), 'error')
+      } else if (rows.length === 1) {
+        await addStock(rows[0])
+      } else {
+        setCandidates(rows)
+      }
+    } catch (error) {
+      toast(
+        error instanceof Error
+          ? error.message
+          : t('etfShares.dividendWatch.searchFailed'),
+        'error',
+      )
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const saveCommitted = async (row: WatchRow) => {
+    const raw = editValue.trim()
+    const value = raw === '' ? null : Number(raw)
+    if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100)) {
+      toast(t('etfShares.dividendWatch.committedInvalid'), 'error')
+      return
+    }
+    if (value === row.committed_payout_ratio) {
+      setEditingId(null)
+      return
+    }
+    setSavingId(row.id)
+    try {
+      await etfSharesApi.updateDividendWatch(row.id, value)
+      setEditingId(null)
+      toast(t('etfShares.dividendWatch.saved'), 'success')
+      onChanged()
+    } catch (error) {
+      toast(
+        error instanceof Error
+          ? error.message
+          : t('etfShares.dividendWatch.saveFailed'),
+        'error',
+      )
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  const removeRow = async (row: WatchRow) => {
+    if (removingId) return
+    setRemovingId(row.id)
+    try {
+      await etfSharesApi.removeDividendWatch(row.id)
+      toast(
+        t('etfShares.dividendWatch.removed', { name: row.name || row.symbol }),
+        'success',
+      )
+      setPendingRemoveId(null)
+      onChanged()
+    } catch (error) {
+      toast(
+        error instanceof Error
+          ? error.message
+          : t('etfShares.dividendWatch.removeFailed'),
+        'error',
+      )
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-4 py-2.5">
+          <span className="h-4 w-1 rounded bg-teal-600" />
+          <h2 className="text-[13px] font-semibold">
+            {t('etfShares.dividendWatch.tableTitle')}
+          </h2>
+          <Badge variant="secondary" className="text-[10px]">
+            {t('etfShares.dividendWatch.count', { count: data.rows.length })}
+          </Badge>
+          {data.as_of && (
+            <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+              {data.as_of}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-3">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  void runSearch()
+                }
+              }}
+              placeholder={t('etfShares.dividendWatch.addPlaceholder')}
+              className="h-8 pl-8 text-[12px]"
+              aria-label={t('etfShares.dividendWatch.addPlaceholder')}
+            />
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void runSearch()}
+            disabled={searching || !query.trim()}
+          >
+            {searching ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Search className="h-3.5 w-3.5" />
+            )}
+            {t('etfShares.dividendWatch.search')}
+          </Button>
+        </div>
+
+        {candidates.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 border-b border-border/60 bg-accent/20 px-4 py-2">
+            {candidates.map((item) => (
+              <button
+                key={item.symbol}
+                type="button"
+                onClick={() => void addStock(item)}
+                disabled={addingSymbol !== null}
+                className="flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-[11px] text-foreground/80 transition-colors hover:bg-accent/50 disabled:opacity-50"
+              >
+                <Plus className="h-3 w-3" />
+                <span>{item.name || item.symbol}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {item.symbol}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {data.rows.length === 0 ? (
+          <div className="flex h-[240px] flex-col items-center justify-center gap-2 px-6 text-center">
+            <p className="text-[13px] text-muted-foreground">
+              {t('etfShares.dividendWatch.empty')}
+            </p>
+          </div>
+        ) : (
+          <div className="max-h-[520px] overflow-auto scrollbar">
+            <table className="w-full min-w-[720px] text-[12px]">
+              <thead className="sticky top-0 bg-card/95 backdrop-blur">
+                <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
+                  <th className="px-4 py-2 font-medium">
+                    {t('etfShares.dividendWatch.columns.code')}
+                  </th>
+                  <th className="px-3 py-2 font-medium">
+                    {t('etfShares.dividendWatch.columns.name')}
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    {t('etfShares.dividendWatch.columns.yield')}
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    {t('etfShares.dividendWatch.columns.payout')}
+                  </th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    {t('etfShares.dividendWatch.columns.committed')}
+                  </th>
+                  <th className="px-4 py-2 text-right font-medium">
+                    {t('etfShares.dividendWatch.columns.actions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((row) => {
+                  const editing = editingId === row.id
+                  const pending = pendingRemoveId === row.id
+                  return (
+                    <tr
+                      key={row.id}
+                      className="border-b border-border/40 last:border-0 hover:bg-accent/20"
+                    >
+                      <td className="px-4 py-2 font-mono text-[11px] text-muted-foreground">
+                        {row.symbol}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="text-foreground">{row.name || row.symbol}</span>
+                        {row.price != null && (
+                          <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                            {row.price.toFixed(2)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        <span
+                          className={
+                            row.dividend_yield == null
+                              ? 'text-muted-foreground'
+                              : 'font-semibold text-foreground'
+                          }
+                          title={t('etfShares.dividendWatch.yieldHint')}
+                        >
+                          {formatPercent(row.dividend_yield)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        <span
+                          className={
+                            row.payout_ratio == null
+                              ? 'text-muted-foreground'
+                              : 'text-foreground'
+                          }
+                          title={t('etfShares.dividendWatch.payoutHint')}
+                        >
+                          {formatPercent(row.payout_ratio)}
+                        </span>
+                        {row.payout_year != null && (
+                          <span className="ml-1 text-[10px] text-muted-foreground">
+                            {t('etfShares.dividendWatch.payoutYear', {
+                              year: row.payout_year,
+                            })}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {editing ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={0.1}
+                              value={editValue}
+                              autoFocus
+                              onChange={(event) => setEditValue(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  void saveCommitted(row)
+                                }
+                                if (event.key === 'Escape') setEditingId(null)
+                              }}
+                              className="h-7 w-[76px] text-right text-[12px]"
+                            />
+                            <span className="text-[11px] text-muted-foreground">%</span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0"
+                              onClick={() => void saveCommitted(row)}
+                              disabled={savingId === row.id}
+                              aria-label={t('etfShares.dividendWatch.save')}
+                            >
+                              {savingId === row.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                            </Button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(row.id)
+                              setEditValue(
+                                row.committed_payout_ratio == null
+                                  ? ''
+                                  : String(row.committed_payout_ratio),
+                              )
+                              setPendingRemoveId(null)
+                            }}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[12px] hover:bg-accent/50"
+                            title={t('etfShares.dividendWatch.committedEdit')}
+                          >
+                            {formatPercent(row.committed_payout_ratio, 1)}
+                            <Pencil className="h-3 w-3 text-muted-foreground" />
+                          </button>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-right">
+                        <Button
+                          variant={pending ? 'destructive' : 'ghost'}
+                          size="sm"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => {
+                            if (pending) {
+                              void removeRow(row)
+                            } else {
+                              setPendingRemoveId(row.id)
+                              setEditingId(null)
+                            }
+                          }}
+                          disabled={removingId === row.id}
+                          aria-label={
+                            pending
+                              ? t('etfShares.dividendWatch.removeConfirm')
+                              : t('etfShares.dividendWatch.remove')
+                          }
+                        >
+                          {removingId === row.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                          {pending && t('etfShares.dividendWatch.removeConfirm')}
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="space-y-1.5 border-t border-border/60 px-4 py-3">
+          <p className="text-[11px] text-muted-foreground/80">
+            {t('etfShares.dividendWatch.caveat')}
+          </p>
+          {data.sources && data.sources.length > 0 && (
+            <ul className="space-y-0.5 text-[11px] text-muted-foreground/70">
+              {data.sources.map((source) => (
+                <li key={source.id} className="flex flex-wrap gap-x-1.5">
+                  <span>{source.name}</span>
+                  <span>· {source.cadence}</span>
+                  {source.latest && (
+                    <span>
+                      · {t('etfShares.dividendWatch.latest', { date: source.latest })}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}
+
 function UsCompareDashboard({ refreshSignal = 0 }: { refreshSignal?: number }) {
   const { t } = useTranslation('configuration')
   const { toast } = useToast()
@@ -7501,7 +7945,7 @@ function EtfSharesPage() {
         if (cancelled) return
         setCurve(data)
         setLoading(false)
-        if (isMetricsPayload(data)) {
+        if (isMetricsPayload(data) || isWatchPayload(data)) {
           setFocusedCode(null)
           setFilling(false)
         } else {
@@ -7558,6 +8002,7 @@ function EtfSharesPage() {
   const isHydropowerGroup = activeGroup?.id === 'hydropower'
   const isHogCycleGroup = activeGroup?.id === 'hogCycle'
   const isDividendYieldGroup = activeGroup?.id === 'dividendYield'
+  const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
   const pageTitle = isSz50Group
     ? t('etfShares.sz50.title')
@@ -7587,6 +8032,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.title')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.title')
+                : isDividendWatchGroup
+                  ? t('etfShares.dividendWatch.title')
               : isGoldReservesGroup
                 ? t('etfShares.goldReserves.title')
                 : isScfiGroup
@@ -7634,6 +8081,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.badge')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.badge')
+                : isDividendWatchGroup
+                  ? t('etfShares.dividendWatch.badge')
               : isGoldReservesGroup
                 ? t('etfShares.goldReserves.badge')
                 : isScfiGroup
@@ -7685,6 +8134,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.subtitle')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.subtitle')
+                : isDividendWatchGroup
+                  ? t('etfShares.dividendWatch.subtitle')
               : isGoldReservesGroup
                 ? t('etfShares.goldReserves.subtitle')
                 : isScfiGroup
@@ -7726,6 +8177,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.loading')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.loading')
+                : isDividendWatchGroup
+                  ? t('etfShares.dividendWatch.loading')
               : isGoldReservesGroup
                 ? t('etfShares.goldReserves.loading')
                 : isScfiGroup
@@ -7763,6 +8216,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.noData')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.noData')
+                : isDividendWatchGroup
+                  ? t('etfShares.dividendWatch.noData')
               : isGoldReservesGroup
                 ? t('etfShares.goldReserves.noData')
                 : isScfiGroup
@@ -7783,10 +8238,14 @@ function EtfSharesPage() {
                     ? t('etfShares.margin.noData')
                     : t('etfShares.errors.noData')
   const metricsCurve = isMetricsPayload(curve) ? curve : null
-  const shareCurve = curve && !isMetricsPayload(curve) ? curve : null
+  const watchPayload = isWatchPayload(curve) ? curve : null
+  const shareCurve =
+    curve && !isMetricsPayload(curve) && !isWatchPayload(curve) ? curve : null
   const hasData = metricsCurve
     ? metricsCurve.metrics.length > 0 && metricsCurve.dates.length > 0
-    : Boolean(shareCurve && shareCurve.funds.length > 0)
+    : watchPayload
+      ? watchPayload.rows.length > 0
+      : Boolean(shareCurve && shareCurve.funds.length > 0)
   const fundMetas = activeGroup?.funds ?? []
   const curveFunds = shareCurve?.funds ?? []
   const rangeOptions = (catalog?.allowed_days ?? [30, 60, 90, 120, 250]).filter(
@@ -7915,7 +8374,11 @@ function EtfSharesPage() {
     ? t('etfShares.updatedAt', { date: curve.as_of })
     : t('etfShares.updatedUnknown')
   const updatedCount =
-    curve && curve.dates.length > 0
+    isDividendWatchGroup && watchPayload
+      ? t('etfShares.dividendWatch.updatedCount', {
+          count: watchPayload.rows.length,
+        })
+      : curve && 'dates' in curve && curve.dates.length > 0
       ? isCoalGroup
         ? t('etfShares.coal.updatedCount', { count: curve.coverage.trading_days })
         : isCoalLtcGroup
@@ -8020,6 +8483,7 @@ function EtfSharesPage() {
                 !isAutoSalesGroup &&
                 !isUsM2GoldGroup &&
                 !isDividendYieldGroup &&
+                !isDividendWatchGroup &&
                 !isGoldReservesGroup &&
                 !isScfiGroup &&
                 !isHydropowerGroup &&
@@ -8175,6 +8639,8 @@ function EtfSharesPage() {
             <HogCycleDashboard data={metricsCurve} />
           ) : isDividendYieldGroup && metricsCurve ? (
             <DividendYieldDashboard data={metricsCurve} />
+          ) : isDividendWatchGroup && watchPayload ? (
+            <DividendWatchDashboard data={watchPayload} onChanged={handleCoalChanged} />
           ) : !hasData ? (
             <section className="card flex h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
               <p className="text-[13px] text-muted-foreground">{noDataText}</p>

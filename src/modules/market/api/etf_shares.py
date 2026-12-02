@@ -15,6 +15,7 @@ from src.modules.market import (
     coal_monthly_service,
     coal_pci_service,
     coal_price_service,
+    dividend_watch_service,
     dividend_yield_service,
     etf_share_service,
     global_coal_service,
@@ -93,6 +94,8 @@ def _load_curve(
         return dividend_yield_service.get_curve_payload(
             group, days, force=force
         )
+    if group == dividend_watch_service.DIVIDEND_WATCH_GROUP_ID:
+        return dividend_watch_service.get_payload(db, force=force)
     if group == gold_reserves_service.GOLD_RESERVES_GROUP_ID:
         return gold_reserves_service.get_curve_payload(
             group, days, force=force
@@ -205,3 +208,76 @@ async def update_coal_price_point(
         )
     except ValueError as exc:
         raise _coal_point_error(exc) from exc
+
+
+class DividendWatchItemCommand(BaseModel):
+    symbol: str
+    name: str = ""
+    market: str = "CN"
+
+
+class DividendWatchUpdateCommand(BaseModel):
+    committed_payout_ratio: float | None = None
+
+
+def _dividend_watch_error(exc: ValueError):
+    if isinstance(exc, dividend_watch_service.DividendWatchNotFound):
+        return api_error(404, "dividend_watch_not_found", str(exc))
+    if isinstance(exc, dividend_watch_service.DividendWatchExists):
+        return api_error(409, "dividend_watch_exists", str(exc))
+    return api_error(400, "dividend_watch_invalid", str(exc))
+
+
+def _dividend_watch_item_payload(item) -> dict:
+    return {
+        "id": item.id,
+        "symbol": item.symbol,
+        "name": item.name,
+        "market": item.market,
+        "committed_payout_ratio": item.committed_payout_ratio,
+    }
+
+
+@router.post("/dividend-watch/items")
+async def create_dividend_watch_item(
+    command: DividendWatchItemCommand,
+    db: Session = Depends(get_db),
+):
+    try:
+        item = await asyncio.to_thread(
+            lambda: dividend_watch_service.add_item(
+                db, command.symbol, command.name, command.market
+            )
+        )
+    except ValueError as exc:
+        raise _dividend_watch_error(exc) from exc
+    return _dividend_watch_item_payload(item)
+
+
+@router.patch("/dividend-watch/items/{item_id}")
+async def update_dividend_watch_item(
+    item_id: int,
+    command: DividendWatchUpdateCommand,
+    db: Session = Depends(get_db),
+):
+    try:
+        item = await asyncio.to_thread(
+            lambda: dividend_watch_service.update_item(
+                db, item_id, command.committed_payout_ratio
+            )
+        )
+    except ValueError as exc:
+        raise _dividend_watch_error(exc) from exc
+    return _dividend_watch_item_payload(item)
+
+
+@router.delete("/dividend-watch/items/{item_id}")
+async def delete_dividend_watch_item(
+    item_id: int,
+    db: Session = Depends(get_db),
+):
+    try:
+        await asyncio.to_thread(dividend_watch_service.remove_item, db, item_id)
+    except ValueError as exc:
+        raise _dividend_watch_error(exc) from exc
+    return {"ok": True}

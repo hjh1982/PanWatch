@@ -308,6 +308,7 @@ def test_目录返回完整页签结构():
         "autoSales",
         "usM2Gold",
         "dividendYield",
+        "dividendWatch",
         "aluminum",
         "aluminumInventory",
         "goldReserves",
@@ -391,6 +392,9 @@ def test_目录返回完整页签结构():
     assert groups["dividendYield"]["available"] is True
     assert groups["dividendYield"]["category"] == "market"
     assert groups["dividendYield"]["funds"] == []
+    assert groups["dividendWatch"]["available"] is True
+    assert groups["dividendWatch"]["category"] == "market"
+    assert groups["dividendWatch"]["funds"] == []
     assert groups["aluminum"]["available"] is True
     assert groups["aluminum"]["category"] == "aluminum"
     assert groups["aluminum"]["funds"] == []
@@ -440,6 +444,7 @@ def test_目录接口可由前端直接调用():
         "autoSales",
         "usM2Gold",
         "dividendYield",
+        "dividendWatch",
         "aluminum",
         "aluminumInventory",
         "goldReserves",
