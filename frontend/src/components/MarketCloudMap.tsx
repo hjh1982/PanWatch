@@ -197,6 +197,9 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
   const otherLabel = tr('dashboard.marketCloud.other')
   const sizeOf = useMemo<SizeOf>(() => (sizeMode === 'amount' ? amountOf : capOf), [sizeMode])
   const marketTotal = sizeMode === 'amount' ? stats?.amount : stats?.market_value
+  const volumeChangePct = Number.isFinite(stats?.amount_change_pct)
+    ? (stats!.amount_change_pct as number)
+    : null
 
   const formatCompact = (value: number | null | undefined): string => {
     if (value == null || !Number.isFinite(value) || value <= 0) return '--'
@@ -368,6 +371,21 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
               <span className="hidden sm:inline">
                 {tr('dashboard.marketCloud.amount')} <b className="text-[#d6d6d6]">{formatCompact(stats.amount)}</b>
               </span>
+              {volumeChangePct != null && (
+                <span
+                  className="hidden sm:inline"
+                  title={tr('dashboard.marketCloud.volumeHint', {
+                    pct: `${volumeChangePct > 0 ? '+' : ''}${volumeChangePct.toFixed(1)}%`,
+                  })}
+                >
+                  {volumeChangePct >= 0
+                    ? tr('dashboard.marketCloud.volumeExpanded')
+                    : tr('dashboard.marketCloud.volumeShrunk')}{' '}
+                  <b style={{ color: volumeChangePct >= 0 ? palette.up.bright : palette.down.bright }}>
+                    {Math.abs(volumeChangePct).toFixed(1)}%
+                  </b>
+                </span>
+              )}
             </>
           )}
           <span>

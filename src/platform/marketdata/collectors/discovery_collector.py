@@ -47,6 +47,7 @@ class MarketMapSnapshot:
     amount: float | None
     as_of: int | None
     market_value: float | None = None
+    amount_change_pct: float | None = None
 
 
 def get_market_data():
@@ -154,6 +155,7 @@ class EastMoneyDiscoveryCollector:
             amount=snapshot.amount,
             as_of=snapshot.as_of,
             market_value=snapshot.market_value,
+            amount_change_pct=snapshot.amount_change_pct,
         )
 
     async def fetch_board_stocks(

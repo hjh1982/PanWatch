@@ -328,6 +328,7 @@ async def get_market_map(market: str = "CN", limit: int = 400):
             "down": snapshot.down,
             "amount": snapshot.amount,
             "market_value": snapshot.market_value,
+            "amount_change_pct": snapshot.amount_change_pct,
             "as_of": snapshot.as_of,
         },
     }

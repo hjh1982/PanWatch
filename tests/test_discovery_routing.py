@@ -150,7 +150,8 @@ def test_fetch_market_map_uses_marketdata(monkeypatch):
             captured.update(market=market, limit=limit, proxy=proxy)
             return MdSnapshot(
                 stocks=[MdStock("601939", "CN", "建设银行", 10.0, 2.14, 2e11, "银行Ⅱ", 0.25, 1.2e9)],
-                total=5304, up=726, flat=73, down=4505, amount=1.5e12, market_value=8e12, as_of=1793950482,
+                total=5304, up=726, flat=73, down=4505, amount=1.5e12, market_value=8e12,
+                amount_change_pct=5.0, as_of=1793950482,
             )
 
     monkeypatch.setattr(dc, "get_market_data", lambda: _MD())
@@ -161,6 +162,7 @@ def test_fetch_market_map_uses_marketdata(monkeypatch):
     assert isinstance(out, dc.MarketMapSnapshot)
     assert (out.total, out.up, out.flat, out.down) == (5304, 726, 73, 4505)
     assert out.amount == 1.5e12 and out.as_of == 1793950482
+    assert out.amount_change_pct == 5.0
     stock = out.stocks[0]
     assert isinstance(stock, dc.MarketMapStock)
     assert (stock.symbol, stock.industry, stock.change_pct) == ("601939", "银行Ⅱ", 2.14)
@@ -180,7 +182,8 @@ def _local_snapshot():
             dc.MarketMapStock("000001", "CN", "平安银行", None, -0.5, 5e10, "银行Ⅱ", None, 2e9),
             dc.MarketMapStock("000002", "CN", "无市值", 1.0, 0.0, None, None),
         ],
-        total=5304, up=726, flat=73, down=4505, amount=1.5e12, market_value=8e12, as_of=1793950482,
+        total=5304, up=726, flat=73, down=4505, amount=1.5e12, market_value=8e12,
+        amount_change_pct=5.0, as_of=1793950482,
     )
 
 
@@ -212,7 +215,7 @@ def test_market_map_route_drops_missing_caps_and_passes_stats(monkeypatch):
     assert payload["items"][0]["amount"] == 5.5e9
     assert payload["stats"] == {
         "total": 5304, "up": 726, "flat": 73, "down": 4505,
-        "amount": 1.5e12, "market_value": 8e12, "as_of": 1793950482,
+        "amount": 1.5e12, "market_value": 8e12, "amount_change_pct": 5.0, "as_of": 1793950482,
     }
     # 第二次命中 90s 缓存,不再取数。
     again = asyncio.run(discovery.get_market_map(market="CN", limit=10))

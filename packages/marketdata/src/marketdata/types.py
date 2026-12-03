@@ -129,6 +129,7 @@ class MarketMapSnapshot:
     down: int
     amount: float | None = None
     market_value: float | None = None
+    amount_change_pct: float | None = None
     as_of: int | None = None
 
 

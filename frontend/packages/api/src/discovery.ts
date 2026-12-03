@@ -50,6 +50,7 @@ export interface MarketMapStats {
   down: number
   amount: number | null
   market_value?: number | null
+  amount_change_pct?: number | null
   as_of: number | null
 }
 

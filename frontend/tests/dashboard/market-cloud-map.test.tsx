@@ -192,6 +192,19 @@ describe('MarketCloudMap', () => {
     expect(onSelectStock).toHaveBeenCalledWith('601398', 'CN', '工商银行')
   })
 
+  it('shows volume expansion or shrinkage versus the same time last session', () => {
+    const expanded = renderMap({
+      data: { ...snapshot, stats: { ...snapshot.stats, amount_change_pct: 12.3 } },
+    })
+    expect(expanded.container.textContent).toContain('放量 12.3%')
+    expanded.unmount()
+
+    const shrunk = renderMap({
+      data: { ...snapshot, stats: { ...snapshot.stats, amount_change_pct: -8.4 } },
+    })
+    expect(shrunk.container.textContent).toContain('缩量 8.4%')
+  })
+
   it('shows loading, error and empty states', () => {
     const loading = renderMap({ data: null, loading: true })
     expect(loading.getByText('云图加载中…')).toBeTruthy()
