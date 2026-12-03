@@ -44,6 +44,7 @@ _SZSE_HEADERS = {
 }
 _DEFAULT_DAYS = 90
 _ALLOWED_DAYS = (30, 60, 90, 120, 250)
+_DEFAULT_GROUP_ID = "margin"
 _SZSE_CHUNK_DAYS = 100
 _PUBLISH_HOUR = 16
 _TODAY_RETRY_S = 300
@@ -302,7 +303,7 @@ def today_cn() -> date:
 
 def catalog_payload() -> dict[str, Any]:
     return {
-        "default_group": GROUPS[0].id,
+        "default_group": _DEFAULT_GROUP_ID,
         "default_days": _DEFAULT_DAYS,
         "allowed_days": list(_ALLOWED_DAYS),
         "groups": [

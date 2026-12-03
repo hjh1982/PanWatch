@@ -7857,7 +7857,7 @@ function EtfSharesPage() {
   const { t } = useTranslation('configuration')
   const { toast } = useToast()
   const [catalog, setCatalog] = useState<Catalog | null>(null)
-  const [groupId, setGroupId] = useState('hs300')
+  const [groupId, setGroupId] = useState('margin')
   const [days, setDays] = useState(90)
   const [curve, setCurve] = useState<CurveResponse | null>(null)
   const [loading, setLoading] = useState(true)

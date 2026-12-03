@@ -285,7 +285,7 @@ def test_目录返回完整页签结构():
     """份额、融资融券、煤炭与电解铝可接入，其余参考页签保留为待接入占位。"""
     payload = service.catalog_payload()
 
-    assert payload["default_group"] == "hs300"
+    assert payload["default_group"] == "margin"
     assert payload["default_days"] in payload["allowed_days"]
     assert payload["allowed_days"] == [30, 60, 90, 120, 250]
     groups = {group["id"]: group for group in payload["groups"]}
