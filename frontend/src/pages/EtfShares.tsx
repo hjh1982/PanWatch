@@ -7307,7 +7307,7 @@ function DividendWatchDashboard({
             </p>
           </div>
         ) : (
-          <div className="max-h-[520px] overflow-auto scrollbar">
+          <div className="overflow-x-auto scrollbar-none">
             <table className="w-full min-w-[720px] text-[12px]">
               <thead className="sticky top-0 bg-card/95 backdrop-blur">
                 <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
