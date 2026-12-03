@@ -936,6 +936,7 @@ const dividendWatchPayload = {
       payout_ratio: 71.5,
       payout_year: 2025,
       committed_payout_ratio: 70,
+      committed_expiry_year: 2027,
     },
     {
       id: 2,
@@ -948,6 +949,7 @@ const dividendWatchPayload = {
       payout_ratio: 75.56,
       payout_year: 2025,
       committed_payout_ratio: null,
+      committed_expiry_year: null,
     },
   ],
   coverage: { trading_days: 2, target: 2, complete: true },
@@ -2064,6 +2066,7 @@ describe('ETF share tracker page', () => {
     expect(screen.getByText('股息率')).toBeTruthy()
     expect(screen.getByText('实际分红比例')).toBeTruthy()
     expect(screen.getByText('承诺分红比例')).toBeTruthy()
+    expect(screen.getByText('承诺到期年限')).toBeTruthy()
     expect(screen.getByText('长江电力')).toBeTruthy()
     expect(screen.getByText('中国神华')).toBeTruthy()
     expect(screen.getByText('3.22%')).toBeTruthy()
@@ -2071,6 +2074,7 @@ describe('ETF share tracker page', () => {
     expect(screen.getByText('71.50%')).toBeTruthy()
     expect(screen.getByText('75.56%')).toBeTruthy()
     expect(screen.getByText('70.0%')).toBeTruthy()
+    expect(screen.getByText('2027 年')).toBeTruthy()
     expect(screen.getAllByText('2025 年报')).toHaveLength(2)
     expect(
       vi
@@ -2133,6 +2137,25 @@ describe('ETF share tracker page', () => {
               (call[1] as { method?: string } | undefined)?.method === 'PATCH' &&
               String((call[1] as { body?: string }).body).includes(
                 '"committed_payout_ratio":50',
+              ),
+          ),
+      ).toBe(true)
+    })
+
+    await user.click(screen.getAllByTitle('点击填写承诺到期年份')[1])
+    await user.type(screen.getByRole('spinbutton'), '2028')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]) === '/etf-shares/dividend-watch/items/2' &&
+              (call[1] as { method?: string } | undefined)?.method === 'PATCH' &&
+              String((call[1] as { body?: string }).body).includes(
+                '"committed_expiry_year":2028',
               ),
           ),
       ).toBe(true)

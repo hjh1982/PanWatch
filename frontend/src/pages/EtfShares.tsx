@@ -200,6 +200,7 @@ interface WatchRow {
   payout_ratio: number | null
   payout_year: number | null
   committed_payout_ratio: number | null
+  committed_expiry_year: number | null
 }
 
 interface WatchPayload {
@@ -287,10 +288,13 @@ const etfSharesApi = {
       method: 'POST',
       body: JSON.stringify({ symbol, name, market: 'CN' }),
     }),
-  updateDividendWatch: (id: number, committed: number | null) =>
+  updateDividendWatch: (id: number, committed: number | null, expiryYear: number | null) =>
     fetchAPI<{ id: number }>(`/etf-shares/dividend-watch/items/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ committed_payout_ratio: committed }),
+      body: JSON.stringify({
+        committed_payout_ratio: committed,
+        committed_expiry_year: expiryYear,
+      }),
     }),
   removeDividendWatch: (id: number) =>
     fetchAPI<{ ok: boolean }>(`/etf-shares/dividend-watch/items/${id}`, {
@@ -7038,7 +7042,10 @@ function DividendWatchDashboard({
     Array<{ symbol: string; name: string; market: string }>
   >([])
   const [addingSymbol, setAddingSymbol] = useState<string | null>(null)
-  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingCell, setEditingCell] = useState<{
+    id: number
+    field: 'ratio' | 'year'
+  } | null>(null)
   const [editValue, setEditValue] = useState('')
   const [savingId, setSavingId] = useState<number | null>(null)
   const [pendingRemoveId, setPendingRemoveId] = useState<number | null>(null)
@@ -7102,21 +7109,23 @@ function DividendWatchDashboard({
     }
   }
 
-  const saveCommitted = async (row: WatchRow) => {
-    const raw = editValue.trim()
-    const value = raw === '' ? null : Number(raw)
-    if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100)) {
-      toast(t('etfShares.dividendWatch.committedInvalid'), 'error')
-      return
-    }
-    if (value === row.committed_payout_ratio) {
-      setEditingId(null)
-      return
-    }
+  const startEdit = (row: WatchRow, field: 'ratio' | 'year') => {
+    setEditingCell({ id: row.id, field })
+    const current =
+      field === 'ratio' ? row.committed_payout_ratio : row.committed_expiry_year
+    setEditValue(current == null ? '' : String(current))
+    setPendingRemoveId(null)
+  }
+
+  const persistCommitted = async (
+    row: WatchRow,
+    ratio: number | null,
+    expiryYear: number | null,
+  ) => {
     setSavingId(row.id)
     try {
-      await etfSharesApi.updateDividendWatch(row.id, value)
-      setEditingId(null)
+      await etfSharesApi.updateDividendWatch(row.id, ratio, expiryYear)
+      setEditingCell(null)
       toast(t('etfShares.dividendWatch.saved'), 'success')
       onChanged()
     } catch (error) {
@@ -7130,6 +7139,73 @@ function DividendWatchDashboard({
       setSavingId(null)
     }
   }
+
+  const saveField = async (row: WatchRow, field: 'ratio' | 'year') => {
+    const raw = editValue.trim()
+    const value = raw === '' ? null : Number(raw)
+    if (field === 'ratio') {
+      if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100)) {
+        toast(t('etfShares.dividendWatch.committedInvalid'), 'error')
+        return
+      }
+      if (value === row.committed_payout_ratio) {
+        setEditingCell(null)
+        return
+      }
+      await persistCommitted(row, value, row.committed_expiry_year)
+      return
+    }
+    if (value !== null && (!Number.isInteger(value) || value < 2000 || value > 2100)) {
+      toast(t('etfShares.dividendWatch.expiryInvalid'), 'error')
+      return
+    }
+    if (value === row.committed_expiry_year) {
+      setEditingCell(null)
+      return
+    }
+    await persistCommitted(row, row.committed_payout_ratio, value)
+  }
+
+  const renderEditor = (row: WatchRow, field: 'ratio' | 'year') => (
+    <span className="inline-flex items-center gap-1">
+      <Input
+        type="number"
+        min={field === 'ratio' ? 0 : 2000}
+        max={field === 'ratio' ? 100 : 2100}
+        step={field === 'ratio' ? 0.1 : 1}
+        value={editValue}
+        autoFocus
+        onChange={(event) => setEditValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            void saveField(row, field)
+          }
+          if (event.key === 'Escape') setEditingCell(null)
+        }}
+        className="h-7 w-[76px] text-right text-[12px]"
+      />
+      <span className="text-[11px] text-muted-foreground">
+        {field === 'ratio'
+          ? '%'
+          : t('etfShares.dividendWatch.yearUnit')}
+      </span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 w-7 p-0"
+        onClick={() => void saveField(row, field)}
+        disabled={savingId === row.id}
+        aria-label={t('etfShares.dividendWatch.save')}
+      >
+        {savingId === row.id ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Check className="h-3.5 w-3.5" />
+        )}
+      </Button>
+    </span>
+  )
 
   const removeRow = async (row: WatchRow) => {
     if (removingId) return
@@ -7250,6 +7326,9 @@ function DividendWatchDashboard({
                   <th className="px-3 py-2 text-right font-medium">
                     {t('etfShares.dividendWatch.columns.committed')}
                   </th>
+                  <th className="px-3 py-2 text-right font-medium">
+                    {t('etfShares.dividendWatch.columns.expiry')}
+                  </th>
                   <th className="px-4 py-2 text-right font-medium">
                     {t('etfShares.dividendWatch.columns.actions')}
                   </th>
@@ -7257,7 +7336,8 @@ function DividendWatchDashboard({
               </thead>
               <tbody>
                 {data.rows.map((row) => {
-                  const editing = editingId === row.id
+                  const editing = editingCell?.id === row.id
+                  const editingField = editing ? editingCell?.field : null
                   const pending = pendingRemoveId === row.id
                   return (
                     <tr
@@ -7307,57 +7387,35 @@ function DividendWatchDashboard({
                         )}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        {editing ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={0.1}
-                              value={editValue}
-                              autoFocus
-                              onChange={(event) => setEditValue(event.target.value)}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') {
-                                  event.preventDefault()
-                                  void saveCommitted(row)
-                                }
-                                if (event.key === 'Escape') setEditingId(null)
-                              }}
-                              className="h-7 w-[76px] text-right text-[12px]"
-                            />
-                            <span className="text-[11px] text-muted-foreground">%</span>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 w-7 p-0"
-                              onClick={() => void saveCommitted(row)}
-                              disabled={savingId === row.id}
-                              aria-label={t('etfShares.dividendWatch.save')}
-                            >
-                              {savingId === row.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Check className="h-3.5 w-3.5" />
-                              )}
-                            </Button>
-                          </span>
+                        {editing && editingField === 'ratio' ? (
+                          renderEditor(row, 'ratio')
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingId(row.id)
-                              setEditValue(
-                                row.committed_payout_ratio == null
-                                  ? ''
-                                  : String(row.committed_payout_ratio),
-                              )
-                              setPendingRemoveId(null)
-                            }}
+                            onClick={() => startEdit(row, 'ratio')}
                             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[12px] hover:bg-accent/50"
                             title={t('etfShares.dividendWatch.committedEdit')}
                           >
                             {formatPercent(row.committed_payout_ratio, 1)}
+                            <Pencil className="h-3 w-3 text-muted-foreground" />
+                          </button>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {editing && editingField === 'year' ? (
+                          renderEditor(row, 'year')
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startEdit(row, 'year')}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[12px] hover:bg-accent/50"
+                            title={t('etfShares.dividendWatch.expiryEdit')}
+                          >
+                            {row.committed_expiry_year == null
+                              ? emptyValue
+                              : t('etfShares.dividendWatch.expiryValue', {
+                                  year: row.committed_expiry_year,
+                                })}
                             <Pencil className="h-3 w-3 text-muted-foreground" />
                           </button>
                         )}
@@ -7372,7 +7430,7 @@ function DividendWatchDashboard({
                               void removeRow(row)
                             } else {
                               setPendingRemoveId(row.id)
-                              setEditingId(null)
+                              setEditingCell(null)
                             }
                           }}
                           disabled={removingId === row.id}

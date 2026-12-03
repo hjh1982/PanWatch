@@ -218,6 +218,7 @@ class DividendWatchItemCommand(BaseModel):
 
 class DividendWatchUpdateCommand(BaseModel):
     committed_payout_ratio: float | None = None
+    committed_expiry_year: int | None = None
 
 
 def _dividend_watch_error(exc: ValueError):
@@ -235,6 +236,7 @@ def _dividend_watch_item_payload(item) -> dict:
         "name": item.name,
         "market": item.market,
         "committed_payout_ratio": item.committed_payout_ratio,
+        "committed_expiry_year": item.committed_expiry_year,
     }
 
 
@@ -261,10 +263,9 @@ async def update_dividend_watch_item(
     db: Session = Depends(get_db),
 ):
     try:
+        updates = command.model_dump(exclude_unset=True)
         item = await asyncio.to_thread(
-            lambda: dividend_watch_service.update_item(
-                db, item_id, command.committed_payout_ratio
-            )
+            lambda: dividend_watch_service.update_item(db, item_id, **updates)
         )
     except ValueError as exc:
         raise _dividend_watch_error(exc) from exc

@@ -1145,6 +1145,10 @@ export const configuration = {
       saveFailed: 'Failed to save. Try again later.',
       committedEdit: 'Click to enter the committed payout ratio',
       committedInvalid: 'The committed payout ratio must be between 0 and 100',
+      expiryEdit: 'Click to enter the commitment expiry year',
+      expiryInvalid: 'The expiry year must be between 2000 and 2100',
+      expiryValue: '{{year}}',
+      yearUnit: 'yr',
       emptyValue: '—',
       payoutYear: 'FY{{year}}',
       latest: 'Latest {{date}}',
@@ -1158,10 +1162,11 @@ export const configuration = {
         yield: 'Dividend yield',
         payout: 'Actual payout',
         committed: 'Committed payout',
+        expiry: 'Expiry year',
         actions: 'Actions',
       },
       caveat:
-        'Scope: dividend yield = implemented cash dividends (pre-tax, by ex-dividend date within the window) over the past 12 months ÷ latest close; actual payout ratio = cash dividends for the latest annual report year ÷ basic EPS of that year, with interim and annual dividends attributed to the same fiscal year; the committed payout ratio comes from shareholder return plans, has no public API, and is entered manually. Only A-share stocks are supported; Hong Kong stocks and ETFs are excluded.',
+        'Scope: dividend yield = implemented cash dividends (pre-tax, by ex-dividend date within the window) over the past 12 months ÷ latest close; actual payout ratio = cash dividends for the latest annual report year ÷ basic EPS of that year, with interim and annual dividends attributed to the same fiscal year; the committed payout ratio and expiry year come from shareholder return plans, have no public API, and are entered manually. Only A-share stocks are supported; Hong Kong stocks and ETFs are excluded.',
     },
     goldReserves: {
       title: 'Gold reserves',

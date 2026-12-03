@@ -1573,6 +1573,7 @@ class DividendWatchItem(Base):
     name = Column(String, nullable=False, default="")
     market = Column(String(8), nullable=False, default="CN")
     committed_payout_ratio = Column(Float)  # 承诺分红比例(%)
+    committed_expiry_year = Column(Integer)  # 承诺到期年份
     sort_order = Column(Integer, default=0)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

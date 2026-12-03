@@ -354,17 +354,35 @@ def add_item(
     return item
 
 
+_UNSET = object()
+
+
 def update_item(
-    db: Session, item_id: int, committed_payout_ratio: float | None
+    db: Session,
+    item_id: int,
+    committed_payout_ratio: float | None | object = _UNSET,
+    committed_expiry_year: int | None | object = _UNSET,
 ) -> DividendWatchItem:
     item = db.get(DividendWatchItem, item_id)
     if item is None:
         raise DividendWatchNotFound("监控项不存在")
-    if committed_payout_ratio is not None and not (0 <= committed_payout_ratio <= 100):
-        raise DividendWatchError("承诺分红比例应在 0–100 之间")
-    item.committed_payout_ratio = (
-        round(committed_payout_ratio, 2) if committed_payout_ratio is not None else None
-    )
+    if committed_payout_ratio is not _UNSET:
+        if committed_payout_ratio is not None and not (
+            0 <= committed_payout_ratio <= 100
+        ):
+            raise DividendWatchError("承诺分红比例应在 0–100 之间")
+        item.committed_payout_ratio = (
+            round(committed_payout_ratio, 2)
+            if committed_payout_ratio is not None
+            else None
+        )
+    if committed_expiry_year is not _UNSET:
+        if committed_expiry_year is not None and not (
+            isinstance(committed_expiry_year, int)
+            and 2000 <= committed_expiry_year <= 2100
+        ):
+            raise DividendWatchError("承诺到期年份应在 2000–2100 之间")
+        item.committed_expiry_year = committed_expiry_year
     db.commit()
     db.refresh(item)
     return item
@@ -392,6 +410,7 @@ def _row_payload(
         "payout_ratio": metrics.get("payout_ratio"),
         "payout_year": metrics.get("payout_year"),
         "committed_payout_ratio": item.committed_payout_ratio,
+        "committed_expiry_year": item.committed_expiry_year,
     }
 
 

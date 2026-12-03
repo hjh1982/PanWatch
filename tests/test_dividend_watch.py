@@ -176,12 +176,13 @@ def test_删除全部后不会再次按持仓回填(db_session):
     assert service.list_items(db_session) == []
 
 
-def test_添加与更新承诺分红比例(db_session, monkeypatch):
+def test_添加与更新承诺分红比例与到期年份(db_session, monkeypatch):
     monkeypatch.setattr(service, "_fetch_prices", lambda symbols: {})
     item = service.add_item(db_session, "601088", "中国神华")
 
     assert item.symbol == "601088"
     assert item.committed_payout_ratio is None
+    assert item.committed_expiry_year is None
 
     with pytest.raises(service.DividendWatchExists):
         service.add_item(db_session, "601088", "中国神华")
@@ -189,8 +190,18 @@ def test_添加与更新承诺分红比例(db_session, monkeypatch):
     updated = service.update_item(db_session, item.id, 65.0)
     assert updated.committed_payout_ratio == 65.0
 
+    year_updated = service.update_item(db_session, item.id, committed_expiry_year=2027)
+    assert year_updated.committed_expiry_year == 2027
+    assert year_updated.committed_payout_ratio == 65.0
+
     with pytest.raises(service.DividendWatchError):
         service.update_item(db_session, item.id, 120)
+
+    with pytest.raises(service.DividendWatchError):
+        service.update_item(db_session, item.id, committed_expiry_year=1999)
+
+    with pytest.raises(service.DividendWatchError):
+        service.update_item(db_session, item.id, committed_expiry_year=2101)
 
     with pytest.raises(service.DividendWatchError):
         service.add_item(db_session, "159915", "创业板ETF")
@@ -213,6 +224,7 @@ def test_列表接口返回指标并可维护自选(api_client):
     assert row["dividend_yield"] == 4.04
     assert row["payout_ratio"] == 75.56
     assert row["committed_payout_ratio"] is None
+    assert row["committed_expiry_year"] is None
 
     updated = api_client.patch(
         f"/api/etf-shares/dividend-watch/items/{row['id']}",
@@ -220,6 +232,14 @@ def test_列表接口返回指标并可维护自选(api_client):
     )
     assert updated.status_code == 200
     assert updated.json()["committed_payout_ratio"] == 65.0
+
+    year_updated = api_client.patch(
+        f"/api/etf-shares/dividend-watch/items/{row['id']}",
+        json={"committed_expiry_year": 2027},
+    )
+    assert year_updated.status_code == 200
+    assert year_updated.json()["committed_expiry_year"] == 2027
+    assert year_updated.json()["committed_payout_ratio"] == 65.0
 
     duplicate = api_client.post(
         "/api/etf-shares/dividend-watch/items",
