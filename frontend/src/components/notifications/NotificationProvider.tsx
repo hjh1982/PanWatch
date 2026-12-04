@@ -73,7 +73,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const { unread, changing, error, mutate } = monitor
   const [open, setOpen] = useState(false)
   const [tasksOpen, setTasksOpen] = useState(false)
-  const [target, setTarget] = useState<Exclude<NotificationTarget, { kind: 'assistant_conversation' }> | null>(null)
+  const [target, setTarget] = useState<Exclude<NotificationTarget, { kind: 'assistant_conversation' } | { kind: 'announcement_digest' }> | null>(null)
   const [focused, setFocused] = useState(foreground)
   const location = useLocation(); const navigate = useNavigate()
   const { t } = useTranslation('configuration'); const { toast } = useToast()
@@ -93,6 +93,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       void mutate({ ids: [item.id] }).catch(() => {})
       setOpen(false)
       if (resource.kind === 'assistant_conversation') navigate(`/assistant/${resource.conversation_id}`)
+      else if (resource.kind === 'announcement_digest') navigate('/announcements')
       else setTarget(resource)
     } catch {
       if (mounted.current) { toast(tr('sourceGone'), 'error'); void monitor.refresh() }

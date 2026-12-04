@@ -108,6 +108,7 @@ class NotificationService:
         # A task without its conversation is not a valid navigation target.
         conversation_ids = [a.get('conversation_id') for e, _ in rows for a in e.actions if e.source == 'assistant']
         conversations = {row[0] for row in self.db.query(ChatConversation.id).filter(ChatConversation.id.in_(conversation_ids))} if conversation_ids else set()
+        available.update(e.id for e, _ in rows if e.subject_kind == 'announcement_digest')
         return {e.id for e, _ in rows if e.id in available and (e.source != 'assistant' or any(a.get('conversation_id') in conversations for a in e.actions))}
 
     def serialize(self, rows):
@@ -194,6 +195,8 @@ class NotificationService:
             return dict(kind='agent_run', id=run.id, agent_name=run.agent_name, status=run.status, result=run.result,
                         template_params={**agent_notification_params(self.db, [run])[run.id], **(event.template_params or {})},
                         error=run.error, occurred_at=utc(run.created_at), notify_attempted=run.notify_attempted, notify_sent=run.notify_sent)
+        if event.subject_kind == 'announcement_digest':
+            return dict(kind='announcement_digest', day=event.template_params.get('day', ''), days=event.template_params.get('days', 1))
         hit = self.db.get(PriceAlertHit, int(event.subject_id))
         from src.modules.market.alert_delivery import serialize
         from src.platform.persistence.models import PriceAlertDelivery

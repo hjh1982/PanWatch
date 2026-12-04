@@ -81,6 +81,46 @@ class TestParse:
         assert parsed["amount_yuan"] is None
         assert parsed["progress"] == "implementing"
 
+    def test_ratio_from_total_change_across_batches(self):
+        """多批次注销时按总股本差额计算，避免只取第一批"""
+        text = (
+            "本次注销股份的有关情况：202603批次3,743.82万股，202605批次3,476.80万股。"
+            "本次注销完成后，公司总股本将由16,213,786,279股减少至16,141,580,079股。"
+        )
+        parsed = buyback.parse_buyback_text("关于部分限制性股票回购注销实施公告", text)
+        assert parsed["ratio_pct"] == pytest.approx(0.4453, abs=1e-4)
+        assert parsed["progress"] == "implementing"
+
+    def test_ratio_none_when_cancel_quantity_capped(self):
+        """注销数量只给「不高于回购总量」上限时不填比例和金额"""
+        text = (
+            "公司累计回购公司股份10,760,095股，占公司总股本的比例为1.9613%，"
+            "支付的资金总额为人民币99,936,452.94元。"
+            "拟用于注销减少注册资本的股份数量不高于回购总量的50%。"
+        )
+        parsed = buyback.parse_buyback_text("关于回购股份部分用于注销并减少注册资本通知债权人的公告", text)
+        assert parsed["ratio_pct"] is None
+        assert parsed["amount_yuan"] is None
+
+    def test_amount_none_when_partial_cancel(self):
+        """只注销部分已回购股份时，不能把整个回购计划金额当作注销金额"""
+        text = (
+            "公司累计回购公司股份4,411,800股，占公司当时总股本比例的1.32%，"
+            "支付总金额为人民币39,904,383.05元（不含交易费用）。"
+            "公司拟注销上述已回购的部分股份，共注销3,330,000股。"
+        )
+        parsed = buyback.parse_buyback_text("关于注销公司部分已回购股份并减少注册资本的公告", text)
+        assert parsed["amount_yuan"] is None
+
+    def test_amount_ignores_sell_proceeds(self):
+        """出售回购股份的成交金额不是回购金额"""
+        text = (
+            "公司累计出售回购股份364.30万股，成交金额为1,591.30万元。"
+            "公司回购专用证券账户中剩余回购股份6,468.2601万股，占公司总股本的1.89%。"
+        )
+        parsed = buyback.parse_buyback_text("关于变更回购股份用途并注销暨减少注册资本的公告", text)
+        assert parsed["amount_yuan"] is None
+
 
 class TestProgress:
     def test_progress_against_range_upper_bound(self):
@@ -120,30 +160,71 @@ class TestProgress:
 
 
 class TestSyncAndList:
-    def test_sync_upserts_and_lists_latest_per_symbol(self, db, monkeypatch):
-        """同步幂等，列表按公司只保留最新一条公告"""
+    def test_sync_skips_completed_and_lists_latest_per_symbol(self, db, monkeypatch):
+        """已完成注销的公司不入库、不统计，列表按公司只保留最新一条"""
         old = _record("A1", "关于回购注销部分限制性股票的公告", days_ago=5)
         new = _record("A2", "关于部分回购股份注销完成暨股份变动的公告", days_ago=1)
-        db.add_all([old, new])
+        other = _record("B1", "关于变更回购股份用途并注销的公告", symbol="300109", name="新开源", days_ago=1)
+        db.add_all([old, new, other])
         db.commit()
 
         texts = {
             "A1": "本次回购注销比例为1.00%，尚需提交公司股东会审议。",
             "A2": "本次注销的回购股份数量为1,950,427股，占注销前总股本的0.64%，涉及回购注销金额23,668,633.73元。",
+            "B1": "本次拟注销股份数为16,001,000股，占公司当前总股本的比例为2.77%。本次注销尚需提交公司股东会审议。",
         }
         monkeypatch.setattr(buyback, "fetch_fulltext", lambda art_code: texts.get(art_code, ""))
         stats = buyback.sync_records(db, days=30, limit=10)
-        assert stats["candidates"] == 2
-        assert stats["saved"] == 2
-        assert db.query(BuybackCancelRecord).count() == 2
+        assert stats["candidates"] == 3
+        assert stats["saved"] == 1
+        assert db.query(BuybackCancelRecord).count() == 1
+        assert db.get(BuybackCancelRecord, "A2") is None
+        assert db.get(BuybackCancelRecord, "A1") is None
 
         buyback.sync_records(db, days=30, limit=10)
-        assert db.query(BuybackCancelRecord).count() == 2
+        assert db.query(BuybackCancelRecord).count() == 1
 
         payload = buyback.list_events(db, days=30)
         assert payload["count"] == 1
         item = payload["items"][0]
-        assert item["art_code"] == "A2"
-        assert item["ratio_pct"] == 0.64
-        assert item["progress"] == "completed"
-        assert payload["summary"]["completed"] == 1
+        assert item["code"] == "300109"
+        assert item["ratio_pct"] == 2.77
+        assert item["progress"] == "pending_agm"
+        assert "completed" not in payload["summary"]
+        assert payload["summary"]["pending_agm"] == 1
+
+    def test_sync_removes_stale_non_candidate_records(self, db, monkeypatch):
+        """标题不再符合条件（如募集资金专户）的旧记录会被清理"""
+        keep = _record("KEEP", "关于变更回购股份用途并注销的公告", days_ago=1)
+        stale_ann = _record("OLD", "关于注销部分募集资金专户的公告", days_ago=1)
+        db.add_all([keep, stale_ann])
+        db.add(
+            BuybackCancelRecord(
+                art_code="OLD",
+                symbol="002669",
+                name="康达新材",
+                title="关于注销部分募集资金专户的公告",
+                notice_date=stale_ann.notice_date,
+                progress="announced",
+            )
+        )
+        db.commit()
+        monkeypatch.setattr(buyback, "fetch_fulltext", lambda art_code: "本次注销股份数量为1000股。")
+        stats = buyback.sync_records(db, days=30, limit=10)
+        assert stats["removed"] >= 1
+        assert db.get(BuybackCancelRecord, "OLD") is None
+        assert db.get(BuybackCancelRecord, "KEEP") is not None
+
+    def test_list_excludes_completed_rows(self, db):
+        """列表与统计都排除已完成注销"""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.add_all(
+            [
+                BuybackCancelRecord(art_code="C1", symbol="000001", name="甲", title="完成", notice_date=now, progress="completed"),
+                BuybackCancelRecord(art_code="C2", symbol="000002", name="乙", title="实施", notice_date=now, progress="implementing"),
+            ]
+        )
+        db.commit()
+        payload = buyback.list_events(db, days=30)
+        assert [item["code"] for item in payload["items"]] == ["000002"]
+        assert payload["summary"] == {"implementing": 1, "pending_agm": 0, "board": 0, "announced": 0}

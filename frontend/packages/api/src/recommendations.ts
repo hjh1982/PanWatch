@@ -388,13 +388,14 @@ export interface BuybackCancelPayload {
   as_of: string
   days: number
   count: number
-  summary: Record<BuybackProgress, number>
+  summary: Partial<Record<BuybackProgress, number>>
   items: BuybackCancelEvent[]
   sync?: {
     candidates: number
     fulltext_fetched: number
     failed: number
     saved: number
+    removed?: number
   }
 }
 

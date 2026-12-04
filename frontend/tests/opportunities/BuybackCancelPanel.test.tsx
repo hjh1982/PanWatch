@@ -15,7 +15,7 @@ const payload: BuybackCancelPayload = {
   as_of: '2026-11-28 12:00',
   days: 30,
   count: 2,
-  summary: { completed: 1, implementing: 0, pending_agm: 1, board: 0, announced: 0 },
+  summary: { implementing: 1, pending_agm: 1, board: 0, announced: 0 },
   items: [
     {
       art_code: 'A1',
@@ -26,7 +26,7 @@ const payload: BuybackCancelPayload = {
       ratio_pct: 0.64,
       amount_yuan: 23668633.73,
       progress_pct: 66.68,
-      progress: 'completed',
+      progress: 'implementing',
       url: 'https://data.eastmoney.com/notices/detail/002669/A1.html',
     },
     {
@@ -65,8 +65,9 @@ describe('BuybackCancelPanel', () => {
     expect(screen.getByText('2.99 亿')).toBeTruthy()
     expect(screen.getByText('66.7%')).toBeTruthy()
     expect(screen.getByText('99.6%')).toBeTruthy()
-    expect(screen.getAllByText('已完成').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('实施中').length).toBeGreaterThan(0)
     expect(screen.getAllByText('待股东会').length).toBeGreaterThan(0)
+    expect(screen.getByText('已审议')).toBeTruthy()
     expect(screen.getByText('截至 2026-11-28 12:00')).toBeTruthy()
 
     const link = screen.getByTitle('关于部分回购股份注销完成暨股份变动的公告')
@@ -78,7 +79,7 @@ describe('BuybackCancelPanel', () => {
     vi.mocked(recommendationsApi.getBuybackCancellations).mockResolvedValue({
       ...payload,
       count: 0,
-      summary: { completed: 0, implementing: 0, pending_agm: 0, board: 0, announced: 0 },
+      summary: { implementing: 0, pending_agm: 0, board: 0, announced: 0 },
       items: [],
     })
 

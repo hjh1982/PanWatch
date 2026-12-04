@@ -14,7 +14,7 @@ from src.platform.persistence.models import (AgentRun, AssistantTaskNotification
     NotificationEvent, NotificationReceipt, PriceAlertRule, PriceAlertHit, Stock)
 from src.modules.notifications.service import NotificationService
 from src.modules.notifications.schemas import NotificationSelection, ArchiveNotifications
-from src.modules.notifications.sources import agent_result, price_hit
+from src.modules.notifications.sources import agent_result, announcement_digest, price_hit
 from src.modules.assistant.repository import AssistantRepository
 from src.platform.tasking.contracts import TaskEventType, TaskStatus
 
@@ -222,6 +222,16 @@ def test_three_sources_share_one_inbox(db):
     service = NotificationService(db)
     assert {item['source'] for item in service.list()['items']} == {'assistant','market','agent'}
     assert all(len(service.list(source=source)['items']) == 1 for source in ['assistant','market','agent'])
+
+
+def test_announcement_digest_is_openable_and_not_toasted(db):
+    event = announcement_digest(db, day='2026-12-04', days=3, total=12, important=2, routine=10)
+    db.commit()
+    service = NotificationService(db)
+    item = service.list(source='announcement')['items'][0]
+    assert (item['event_type'], item['available'], item['toast_eligible']) == ('announcement_digest', True, False)
+    assert service.target(event.id) == {'kind': 'announcement_digest', 'day': '2026-12-04', 'days': 3}
+    assert announcement_digest(db, day='2026-12-04', days=3, total=15, important=3, routine=12).id == event.id
 
 
 def test_http_validation_and_authentication_surface(db):

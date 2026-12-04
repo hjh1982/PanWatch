@@ -11,6 +11,7 @@ from typing import Any, Iterable, Sequence
 
 from sqlalchemy.orm import Session, defer
 
+from src.modules.notifications import sources as notification_sources
 from src.platform.notifications.notifier import NotifierManager
 from src.platform.persistence.database import SessionLocal as MainSessionLocal
 from src.platform.persistence.models import NotifyChannel, Position, Stock
@@ -335,8 +336,9 @@ def render_text(digest: dict[str, Any]) -> str:
 
 
 async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
-    """把摘要推送到默认通知渠道（无默认时退回全部启用渠道）。"""
-    text = render_text(build_digest(db, days=days))
+    """把摘要推送到默认通知渠道（无默认时退回全部启用渠道），并写入通知中心。"""
+    digest = build_digest(db, days=days)
+    text = render_text(digest)
     main = MainSessionLocal()
     try:
         channels = (
@@ -351,6 +353,15 @@ async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
         manager = NotifierManager()
         for channel in channels:
             manager.add_channel(channel.type, channel.config or {})
+        notification_sources.announcement_digest(
+            main,
+            day=str(digest.get("generated_at", ""))[:10],
+            days=days,
+            total=int(digest.get("total", 0)),
+            important=int(digest.get("important", 0)),
+            routine=int(digest.get("routine", 0)),
+        )
+        main.commit()
     finally:
         main.close()
     result = await manager.notify_with_result("公告摘要 %s 天" % days, text)

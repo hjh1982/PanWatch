@@ -20,24 +20,28 @@ BEIJING = timezone(timedelta(hours=8))
 MAX_SCAN = 800
 
 _INCLUDE_RE = re.compile(r"回购注销|回购股份(?:用途)?[^，。；]{0,12}注销|注销[^，。；]{0,12}回购股份")
-_EXCLUDE_RE = re.compile(r"募集资金|专户|法律意见|核查意见|监事会意见|独立财务顾问|保荐|问询|关注函")
+_EXCLUDE_RE = re.compile(
+    r"募集资金|专户|法律意见|核查意见|监事会意见|薪酬与考核委员会|委员会关于|独立财务顾问|保荐|问询|关注函"
+)
 _A_SHARE_RE = re.compile(r"^(00\d{4}|30\d{4}|60\d{4}|68\d{4}|4\d{5}|8[3-9]\d{4}|92\d{4})$")
 
 _RATIO_PATTERNS = (
-    re.compile(r"占注销前[^。；]{0,60}?总股本(?:的)?(?:比例)?(?:为|约)?([0-9]+(?:\.[0-9]+)?)%"),
+    re.compile(r"占(?:公司)?(?:回购)?注销前[^。；]{0,60}?总股本(?:的)?(?:比例)?(?:为|约)?([0-9]+(?:\.[0-9]+)?)%"),
     re.compile(r"占(?:公司当前|公司目前|公司现)[^。；]{0,20}?总股本(?:的)?(?:比例)?(?:为|约)?([0-9]+(?:\.[0-9]+)?)%"),
     re.compile(r"占公司总股本(?:的)?(?:比例)?(?:为|约)?([0-9]+(?:\.[0-9]+)?)%"),
+    re.compile(r"占(?:公司)?(?:当前|目前|现)?股本总额[^。；%]{0,15}?([0-9]+(?:\.[0-9]+)?)%"),
     re.compile(r"占总股本(?:的)?(?:比例)?(?:为|约)?([0-9]+(?:\.[0-9]+)?)%"),
+    re.compile(r"占(?:公司)?存托凭证总数[^。；]{0,20}?比例为([0-9]+(?:\.[0-9]+)?)%"),
 )
+# 注销比例优先用「总股本由 X 减少至 Y」的差额，最贴近注销口径
+_TOTAL_CHANGE_RE = re.compile(
+    r"(?:总股本|股份总数|存托凭证总数)(?:将)?由([0-9,]+)(?:股|份)"
+    r"(?:变更为|减少为|减少至|降至)([0-9,]+)(?:股|份)"
+)
+# 本次注销涉及金额（只算被注销部分）
 _AMOUNT_PATTERNS = (
     re.compile(r"涉及回购注销金额(?:为|约)?([0-9,]+(?:\.\d+)?)元"),
     re.compile(r"(?:回购)?注销(?:股份)?金额(?:为|约)?([0-9,]+(?:\.\d+)?)元"),
-    re.compile(r"累计成交总金额(?:为|约)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
-    re.compile(r"成交总金额(?:为|约)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
-    re.compile(r"使用资金总额(?:为|约)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
-    re.compile(r"已支付(?:的)?总金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
-    re.compile(r"(?<!已)支付(?:的)?总金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
-    re.compile(r"(?:已回购|累计回购)(?:股份)?(?:的)?(?:累计)?金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
 )
 # 计划回购金额：区间取上限；单值「为 X」视为本次回购总额（完成公告即实际执行完毕）
 _PLAN_RANGE_RE = re.compile(
@@ -59,10 +63,20 @@ _PROGRAM_AMOUNT_PATTERNS = (
     re.compile(r"(?<!已)支付(?:的)?总金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
     re.compile(r"(?:已回购|累计回购)(?:股份)?(?:的)?(?:累计)?金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
     re.compile(r"回购(?:股份)?(?:的)?(?:累计)?总金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
+    re.compile(r"(?<!累计)成交金额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
+    re.compile(r"支付(?:的)?资金总额(?:为|约)?(?:人民币)?([0-9,]+(?:\.\d+)?)(亿元|万元|元)"),
 )
-_SHARES_WAN_RE = re.compile(r"回购注销[^。；]{0,80}?(?:共计|合计|数量为|数量)?([0-9,]+(?:\.\d+)?)万股")
-_SHARES_RE = re.compile(r"(?:注销|回购注销)[^。；]{0,40}?(?:股份)?数量为([0-9,]+(?:\.\d+)?)股")
-_TOTAL_BEFORE_RE = re.compile(r"(?:总股本|股份总数)(?:将)?由([0-9,]+)股(?:变更为|减少至)")
+_CANCEL_SHARES_PATTERNS = (
+    re.compile(r"本次[^。；]{0,15}?(?:回购)?注销[^。；]{0,15}?(?:数量为|共计|合计|为)([0-9,]+(?:\.\d+)?)(万股|股)"),
+    re.compile(r"(?:共计|合计|共)(?:拟)?(?:回购)?注销[^。；]{0,15}?([0-9,]+(?:\.\d+)?)(万股|股)"),
+    re.compile(r"注销(?:的)?(?:回购)?(?:股份|股票)?(?:共计|合计|数量为?)([0-9,]+(?:\.\d+)?)(万股|股)"),
+)
+_REPURCHASED_SHARES_PATTERNS = (
+    re.compile(r"(?:累计|实际)回购(?:公司)?(?:股份)?(?:数量)?(?:为|约|共计|合计)?([0-9,]+(?:\.\d+)?)(万股|股)"),
+    re.compile(r"回购(?:公司)?股份(?:数量)?(?:为|约|共计|合计)([0-9,]+(?:\.\d+)?)(万股|股)"),
+)
+_TOTAL_BEFORE_RE = re.compile(r"(?:总股本|股份总数)(?:将)?由([0-9,]+)股")
+_TOTAL_NOW_RE = re.compile(r"(?:总股本|股份总数)(?:为)([0-9,]+)股")
 
 
 def _norm(text: str | None) -> str:
@@ -86,6 +100,38 @@ def _unit_to_yuan(value: float, unit: str) -> float:
     return value
 
 
+def _ratio_from_total_change(flat: str) -> float | None:
+    for match in _TOTAL_CHANGE_RE.finditer(flat):
+        before = _num(match.group(1))
+        after = _num(match.group(2))
+        if before > after > 0:
+            return round((before - after) / before * 100, 4)
+    return None
+
+
+def _shares_from(patterns: tuple[re.Pattern[str], ...], flat: str) -> float | None:
+    for pattern in patterns:
+        match = pattern.search(flat)
+        if match:
+            value = _num(match.group(1))
+            unit = match.group(2) if match.lastindex and match.lastindex >= 2 else "股"
+            return value * 10_000 if unit == "万股" else value
+    return None
+
+
+def _ratio_from_shares(flat: str) -> float | None:
+    shares = _shares_from(_CANCEL_SHARES_PATTERNS, flat)
+    if not shares:
+        return None
+    total = _TOTAL_BEFORE_RE.search(flat) or _TOTAL_NOW_RE.search(flat)
+    if not total:
+        return None
+    base = _num(total.group(1))
+    if base <= 0:
+        return None
+    return round(shares / base * 100, 4)
+
+
 def parse_buyback_text(title: str | None, fulltext: str | None) -> dict[str, Any]:
     """从公告标题与正文解析注销比例、回购金额、回购进度与当前进度。"""
     flat = _norm(fulltext)
@@ -97,31 +143,28 @@ def parse_buyback_text(title: str | None, fulltext: str | None) -> dict[str, Any
         if match:
             ratio_pct = _num(match.group(1))
             break
+    # 「拟注销数量不高于回购总量」只给上限，无确定注销比例
+    variable = bool(re.search(r"(?:不高于|不超过)回购总量", flat))
+    if variable:
+        ratio_pct = None
+    if ratio_pct is None and not variable:
+        ratio_pct = _ratio_from_total_change(flat)
+    if ratio_pct is None and not variable:
+        ratio_pct = _ratio_from_shares(flat)
 
     amount_yuan = None
     for pattern in _AMOUNT_PATTERNS:
         match = pattern.search(flat)
         if match:
-            if match.lastindex and match.lastindex >= 2:
-                amount_yuan = _unit_to_yuan(_num(match.group(1)), match.group(2))
-            else:
-                amount_yuan = _num(match.group(1))
+            amount_yuan = _num(match.group(1))
             break
-
-    if ratio_pct is None:
-        shares = None
-        match = _SHARES_WAN_RE.search(flat)
-        if match:
-            shares = _num(match.group(1)) * 10_000
-        else:
-            match = _SHARES_RE.search(flat)
-            if match:
-                shares = _num(match.group(1))
-        total = _TOTAL_BEFORE_RE.search(flat)
-        if shares and total:
-            base = _num(total.group(1))
-            if base > 0:
-                ratio_pct = round(shares / base * 100, 4)
+    if amount_yuan is None and not variable:
+        amount_yuan = _program_used(flat)
+        if amount_yuan is not None:
+            cancelled = _shares_from(_CANCEL_SHARES_PATTERNS, flat)
+            repurchased = _shares_from(_REPURCHASED_SHARES_PATTERNS, flat)
+            if cancelled and repurchased and cancelled < repurchased * 0.999:
+                amount_yuan = None
 
     progress = _progress(head, flat)
     return {
@@ -134,8 +177,10 @@ def parse_buyback_text(title: str | None, fulltext: str | None) -> dict[str, Any
 
 def _program_used(flat: str) -> float | None:
     for pattern in _PROGRAM_AMOUNT_PATTERNS:
-        match = pattern.search(flat)
-        if match:
+        for match in pattern.finditer(flat):
+            # 「累计出售回购股份...成交金额」是出售金额，不是回购金额
+            if "出售" in flat[max(0, match.start() - 80):match.start()]:
+                continue
             return _unit_to_yuan(_num(match.group(1)), match.group(2))
     return None
 
@@ -167,9 +212,9 @@ def _progress_pct(flat: str, progress: str) -> float | None:
 
 
 def _progress(title: str, flat: str) -> str:
-    if "完成" in title:
+    if "完成" in title or "完毕" in title:
         return "completed"
-    if "债权人" in title:
+    if "债权人" in title or "实施" in title:
         return "implementing"
     if re.search(r"尚需[^。；]{0,40}(?:股东会|股东大会)", flat) or "尚需提交" in flat:
         return "pending_agm"
@@ -209,8 +254,17 @@ def sync_records(db: Session, *, days: int = 30, limit: int = 80) -> dict[str, A
         .all()
     )
     candidates = [row for row in rows if is_buyback_cancel_title(row.title)]
+    candidate_codes = {row.art_code for row in candidates}
+
+    # 标题不再符合条件的旧记录（如委员会意见、法律意见）一并清理
+    stale = db.query(BuybackCancelRecord).filter(BuybackCancelRecord.notice_date >= since)
+    if candidate_codes:
+        stale = stale.filter(~BuybackCancelRecord.art_code.in_(candidate_codes))
+    removed = stale.delete(synchronize_session=False)
+    db.commit()
 
     fetched = failed = saved = 0
+    completed_symbols: set[str] = set()
     for record in candidates:
         text = record.fulltext or ""
         if not text and fetched + failed < limit:
@@ -225,9 +279,21 @@ def sync_records(db: Session, *, days: int = 30, limit: int = 80) -> dict[str, A
                 logger.warning("回购注销公告全文抓取失败 art_code=%s: %s", record.art_code, exc)
 
         symbol, name = _pick_symbol(record.symbols or [], record.names or [])
-        if not symbol:
+        if not symbol or symbol in completed_symbols:
             continue
         parsed = parse_buyback_text(record.title, text)
+        if parsed["progress"] == "completed":
+            # 已完成注销的不统计，删除该公司本公告及之前的所有记录
+            completed_symbols.add(symbol)
+            removed += (
+                db.query(BuybackCancelRecord)
+                .filter(
+                    BuybackCancelRecord.symbol == symbol,
+                    BuybackCancelRecord.notice_date <= record.notice_date,
+                )
+                .delete(synchronize_session=False)
+            )
+            continue
         event = db.get(BuybackCancelRecord, record.art_code)
         if event is None:
             event = BuybackCancelRecord(art_code=record.art_code)
@@ -244,7 +310,13 @@ def sync_records(db: Session, *, days: int = 30, limit: int = 80) -> dict[str, A
         saved += 1
 
     db.commit()
-    return {"candidates": len(candidates), "fulltext_fetched": fetched, "failed": failed, "saved": saved}
+    return {
+        "candidates": len(candidates),
+        "fulltext_fetched": fetched,
+        "failed": failed,
+        "saved": saved,
+        "removed": removed,
+    }
 
 
 def sync_recent(*, days: int = 30, limit: int = 80) -> dict[str, Any]:
@@ -260,19 +332,26 @@ def _date_text(value: datetime) -> str:
     return value.replace(tzinfo=timezone.utc).astimezone(BEIJING).strftime("%Y-%m-%d")
 
 
+_STAGE_RANK = {"completed": 4, "implementing": 3, "pending_agm": 2, "board": 1, "announced": 0}
+
+
 def list_events(db: Session, *, days: int = 30, limit: int = 50) -> dict[str, Any]:
-    """按公司取最新一条公告，返回机会页列表。"""
+    """按公司取最新一条公告（同日取阶段更靠后的），已完成注销的不统计。"""
     since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=max(1, int(days)))
     rows = (
         db.query(BuybackCancelRecord)
-        .filter(BuybackCancelRecord.notice_date >= since)
+        .filter(
+            BuybackCancelRecord.notice_date >= since,
+            BuybackCancelRecord.progress != "completed",
+        )
         .order_by(BuybackCancelRecord.notice_date.desc(), BuybackCancelRecord.art_code.desc())
         .limit(MAX_SCAN)
         .all()
     )
+    rows.sort(key=lambda row: (row.notice_date, _STAGE_RANK.get(row.progress, 0), row.art_code), reverse=True)
     seen: set[str] = set()
     items: list[dict[str, Any]] = []
-    summary = {"completed": 0, "implementing": 0, "pending_agm": 0, "board": 0, "announced": 0}
+    summary = {"implementing": 0, "pending_agm": 0, "board": 0, "announced": 0}
     for row in rows:
         if row.symbol in seen:
             continue

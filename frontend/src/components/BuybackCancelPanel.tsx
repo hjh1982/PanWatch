@@ -104,8 +104,8 @@ export default function BuybackCancelPanel() {
           <div className="mt-1 text-[18px] font-bold">{payload?.count ?? '--'}</div>
         </div>
         <div className="card p-3">
-          <div className="text-[11px] text-muted-foreground">{tr('opportunities.buyback.summary.completed')}</div>
-          <div className="mt-1 text-[18px] font-bold">{summary?.completed ?? '--'}</div>
+          <div className="text-[11px] text-muted-foreground">{tr('opportunities.buyback.summary.board')}</div>
+          <div className="mt-1 text-[18px] font-bold">{summary?.board ?? '--'}</div>
         </div>
         <div className="card p-3">
           <div className="text-[11px] text-muted-foreground">{tr('opportunities.buyback.summary.implementing')}</div>

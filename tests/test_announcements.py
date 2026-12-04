@@ -206,11 +206,22 @@ class TestStorage:
         assert "公告摘要" in sent["title"]
         assert "关于重大资产重组的进展公告" in sent["content"]
 
+        from src.platform.persistence.models import NotificationEvent
+
+        db.expire_all()
+        event = db.query(NotificationEvent).filter_by(source="announcement").one()
+        assert event.event_type == "announcement_digest"
+        assert event.template_params["total"] >= 1
+        assert event.subject_kind == "announcement_digest"
+
     def test_push_digest_without_channel(self, db, monkeypatch):
         monkeypatch.setattr(service, "MainSessionLocal", sessionmaker(bind=db.get_bind()))
         result = asyncio.run(service.push_digest(db, days=1))
         assert result["channels"] == 0
         assert result["result"]["success"] is False
+        from src.platform.persistence.models import NotificationEvent
+
+        assert db.query(NotificationEvent).filter_by(source="announcement").count() == 0
 
 
 class TestAnalysis:

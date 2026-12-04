@@ -48,3 +48,11 @@ def price_hit(db, hit, rule):
         correlation_id=str(hit.id), group_key=f'price_alert:{rule.id}', severity='warning',
         action=dict(kind='price_alert_hit', hit_id=hit.id, rule_id=rule.id), occurred_at=hit.trigger_time,
         template_params=dict(symbol=stock.symbol, market=stock.market, price=(hit.trigger_snapshot.get('quote') or {}).get('current_price')))
+
+
+def announcement_digest(db, *, day, days, total, important, routine):
+    return NotificationService(db).publish(source='announcement', event_type='announcement_digest',
+        dedupe_key=f'announcement_digest:{day}:{days}', subject_kind='announcement_digest', subject_id=f'{day}:{days}',
+        title=f'公告摘要 {days} 天', group_key='announcement', action=dict(kind='announcement_digest', day=day, days=days),
+        template_params=dict(day=day, days=days, total=total, important=important, routine=routine),
+        toast_eligible=False)
