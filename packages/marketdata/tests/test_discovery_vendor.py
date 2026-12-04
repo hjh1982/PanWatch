@@ -100,10 +100,10 @@ def _hotmap_row(market: str, code: str, zdf: str, cje: str, zxj: str, zsz: str, 
 
 
 def _trend_payload(rows: list[tuple[str, float]]) -> dict:
-    # trends2 行:"YYYY-MM-DD HH:MM,open,close,high,low,volume,amount,avg"
+    # trends2 fields2=f51,f57 行:"YYYY-MM-DD HH:MM,分钟成交额"
     return {
         "data": {
-            "trends": [f"{clock},0,1,1,1,1,{amount},0" for clock, amount in rows],
+            "trends": [f"{clock},{amount}" for clock, amount in rows],
         }
     }
 
@@ -130,7 +130,7 @@ def test_market_map_maps_stocks_and_breadth(monkeypatch):
     calls = []
 
     def fake_market_get(url, **kwargs):
-        calls.append((url, kwargs.get("host_key"), kwargs.get("timeout")))
+        calls.append((url, kwargs.get("host_key"), kwargs.get("timeout"), (kwargs.get("params") or {}).get("secid")))
         if "getquotebasedata" in url:
             return base
         if "getquotedata" in url:
@@ -143,12 +143,13 @@ def test_market_map_maps_stocks_and_breadth(monkeypatch):
     monkeypatch.setattr(dv, "market_get", fake_market_get)
     out = dv.DiscoveryVendor().market_map(market="CN", limit=2)
 
-    assert len(calls) == 4
+    assert len(calls) == 5
     quote_calls = [c for c in calls if c[1] == "quote.eastmoney.com"]
     trend_calls = [c for c in calls if c[1] == "push2his.eastmoney.com"]
-    assert len(quote_calls) == 2 and len(trend_calls) == 2
-    assert all(timeout == 20 for _, _, timeout in quote_calls)
-    assert all(timeout == 8 for _, _, timeout in trend_calls)
+    assert len(quote_calls) == 2 and len(trend_calls) == 3
+    assert all(timeout == 20 for _, _, timeout, _ in quote_calls)
+    assert all(timeout == 8 for _, _, timeout, _ in trend_calls)
+    assert [secid for *_, secid in trend_calls] == ["1.000001", "0.399001", "0.899050"]
     assert [s.symbol for s in out.stocks] == ["600519", "601939"]
     top = out.stocks[1]
     assert top.name == "建设银行"
@@ -165,13 +166,14 @@ def test_market_map_maps_stocks_and_breadth(monkeypatch):
     assert out.amount == 600000000.0
     # 全市场总市值同样按全量行累加(2e11 + 1e11 + 3e11)。
     assert out.market_value == 600000000000.0
-    # 同一时段成交额:今日 100+200=300,昨日同时段 50+50=100 → +200%(两市场一致再合计)。
-    assert out.amount_change_pct == 200.0
+    # 东财「比昨日」:今日累计(不含最后一分钟)100 − 昨日同时刻(不含该分钟)50 = +50(元),
+    # 三个指数各自计算后累加 → 150。
+    assert out.amount_change == 150.0
     assert out.as_of == 1793950482
 
 
 def test_market_map_truncates_previous_session_at_same_time(monkeypatch):
-    """上一交易日只累计到今日最后一分钟的 HH:MM,收盘后的分钟不参与对比。"""
+    """上一交易日只累计到今日最后一分钟的 HH:MM,该分钟与收盘后的分钟都不参与对比。"""
     base = {"baseinfo": ["0|0|0|建设银行|CN|601939|"], "bk2": ["银行Ⅱ|0|BK0475|1"]}
     quotes = {"quotetime": 1793950482, "data": [_hotmap_row("CN", "601939", "214", "100000000", "1000", "200000")]}
 
@@ -188,8 +190,32 @@ def test_market_map_truncates_previous_session_at_same_time(monkeypatch):
     monkeypatch.setattr(dv, "market_get", fake_market_get)
     out = dv.DiscoveryVendor().market_map(market="CN", limit=10)
 
-    # 今日 300 vs 昨日同时段 100(不含 14:59 的 1000) → +200%。
-    assert out.amount_change_pct == 200.0
+    # 每个指数:今日 100 − 昨日 50(不含 09:31 与 14:59)= +50,三指数合计 150。
+    assert out.amount_change == 150.0
+
+
+def test_market_map_tolerates_single_index_failure(monkeypatch):
+    """push2his 偶发断连:单个指数失败不影响其余指数累加。"""
+    base = {"baseinfo": ["0|0|0|建设银行|CN|601939|"], "bk2": ["银行Ⅱ|0|BK0475|1"]}
+    quotes = {"quotetime": 1793950482, "data": [_hotmap_row("CN", "601939", "214", "100000000", "1000", "200000")]}
+    rows = [
+        ("2026-11-03 09:30", 50), ("2026-11-03 09:31", 50),
+        ("2026-11-04 09:30", 100), ("2026-11-04 09:31", 200),
+    ]
+
+    def fake_market_get(url, **kwargs):
+        if "getquotebasedata" in url:
+            return base
+        if "getquotedata" in url:
+            return quotes
+        if (kwargs.get("params") or {}).get("secid") == "0.399001":
+            raise RuntimeError("Server disconnected")
+        return _trend_payload(rows)
+
+    monkeypatch.setattr(dv, "market_get", fake_market_get)
+    out = dv.DiscoveryVendor().market_map(market="CN", limit=10)
+
+    assert out.amount_change == 100.0
 
 
 def test_market_map_without_both_sessions_has_no_change(monkeypatch):
@@ -206,7 +232,7 @@ def test_market_map_without_both_sessions_has_no_change(monkeypatch):
     monkeypatch.setattr(dv, "market_get", fake_market_get)
     out = dv.DiscoveryVendor().market_map(market="CN", limit=10)
 
-    assert out.amount_change_pct is None
+    assert out.amount_change is None
 
 
 def test_market_map_only_supports_cn(monkeypatch):

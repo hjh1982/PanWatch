@@ -328,7 +328,7 @@ async def get_market_map(market: str = "CN", limit: int = 400):
             "down": snapshot.down,
             "amount": snapshot.amount,
             "market_value": snapshot.market_value,
-            "amount_change_pct": snapshot.amount_change_pct,
+            "amount_change": snapshot.amount_change,
             "as_of": snapshot.as_of,
         },
     }
@@ -404,6 +404,33 @@ async def get_etf_index_rank(limit: int = 10):
         logger.warning(f"etf_index_rank failed: {type(e).__name__}: {e!r}")
         raise api_error(
             503, "etf_index_rank_unavailable", "跟踪指数涨跌榜数据源不可用"
+        ) from e
+
+    _cache_set(key, payload)
+    return payload
+
+
+@router.get("/etf-index-rank/etfs")
+async def get_etf_index_etfs(index: str = ""):
+    """某个跟踪指数下的 ETF 列表(代码/名称/日涨幅),供榜单点击查看。"""
+
+    name = (index or "").strip()
+    if not name:
+        raise api_error(400, "etf_index_required", "缺少跟踪指数名称")
+
+    key = f"etf_index_etfs:{name}"
+    cached = _cache_get(key, ttl_s=60)
+    if cached is not None:
+        return cached
+
+    try:
+        payload = await asyncio.to_thread(
+            etf_index_rank_service.fetch_index_etfs, name
+        )
+    except Exception as e:
+        logger.warning(f"etf_index_etfs failed: {type(e).__name__}: {e!r}")
+        raise api_error(
+            503, "etf_index_etfs_unavailable", "跟踪指数 ETF 列表暂不可用"
         ) from e
 
     _cache_set(key, payload)

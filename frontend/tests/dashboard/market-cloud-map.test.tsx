@@ -194,15 +194,15 @@ describe('MarketCloudMap', () => {
 
   it('shows volume expansion or shrinkage versus the same time last session', () => {
     const expanded = renderMap({
-      data: { ...snapshot, stats: { ...snapshot.stats, amount_change_pct: 12.3 } },
+      data: { ...snapshot, stats: { ...snapshot.stats, amount_change: 1.234e11 } },
     })
-    expect(expanded.container.textContent).toContain('放量 12.3%')
+    expect(expanded.container.textContent).toContain('放量 1234亿')
     expanded.unmount()
 
     const shrunk = renderMap({
-      data: { ...snapshot, stats: { ...snapshot.stats, amount_change_pct: -8.4 } },
+      data: { ...snapshot, stats: { ...snapshot.stats, amount_change: -8.4e10 } },
     })
-    expect(shrunk.container.textContent).toContain('缩量 8.4%')
+    expect(shrunk.container.textContent).toContain('缩量 840亿')
   })
 
   it('shows loading, error and empty states', () => {

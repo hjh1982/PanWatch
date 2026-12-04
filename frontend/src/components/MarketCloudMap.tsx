@@ -197,14 +197,17 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
   const otherLabel = tr('dashboard.marketCloud.other')
   const sizeOf = useMemo<SizeOf>(() => (sizeMode === 'amount' ? amountOf : capOf), [sizeMode])
   const marketTotal = sizeMode === 'amount' ? stats?.amount : stats?.market_value
-  const volumeChangePct = Number.isFinite(stats?.amount_change_pct)
-    ? (stats!.amount_change_pct as number)
+  const volumeChange = Number.isFinite(stats?.amount_change)
+    ? (stats!.amount_change as number)
     : null
 
   const formatCompact = (value: number | null | undefined): string => {
     if (value == null || !Number.isFinite(value) || value <= 0) return '--'
     return new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 2 }).format(value)
   }
+
+  const formatVolumeDiff = (value: number): string =>
+    `${value >= 0 ? '+' : '-'}${formatCompact(Math.abs(value))}`
 
   const formatTime = (value: number | null | undefined): string => {
     if (!value) return '--'
@@ -371,18 +374,18 @@ export default function MarketCloudMap({ data, loading, error, onSelectStock, he
               <span className="hidden sm:inline">
                 {tr('dashboard.marketCloud.amount')} <b className="text-[#d6d6d6]">{formatCompact(stats.amount)}</b>
               </span>
-              {volumeChangePct != null && (
+              {volumeChange != null && (
                 <span
                   className="hidden sm:inline"
                   title={tr('dashboard.marketCloud.volumeHint', {
-                    pct: `${volumeChangePct > 0 ? '+' : ''}${volumeChangePct.toFixed(1)}%`,
+                    value: formatVolumeDiff(volumeChange),
                   })}
                 >
-                  {volumeChangePct >= 0
+                  {volumeChange >= 0
                     ? tr('dashboard.marketCloud.volumeExpanded')
                     : tr('dashboard.marketCloud.volumeShrunk')}{' '}
-                  <b style={{ color: volumeChangePct >= 0 ? palette.up.bright : palette.down.bright }}>
-                    {Math.abs(volumeChangePct).toFixed(1)}%
+                  <b style={{ color: volumeChange >= 0 ? palette.up.bright : palette.down.bright }}>
+                    {formatCompact(Math.abs(volumeChange))}
                   </b>
                 </span>
               )}

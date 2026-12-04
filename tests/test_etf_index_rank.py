@@ -106,6 +106,89 @@ def test_fetch_raises_when_source_unavailable(monkeypatch):
         raise AssertionError("expected EtfIndexRankError")
 
 
+def test_fetch_index_etfs_filters_sorts_and_skips_invalid(monkeypatch):
+    rows = [
+        _row("A1", "甲指数", 10010, scale=5),
+        _row("A2", "甲指数", 9980, scale=30),
+        _row("A3", "甲指数", 10100, close=None),  # 停牌:不展示
+        _row("A4", "甲指数", None),  # 无涨幅
+        _row("A1", "甲指数", 10500, scale=99),  # 重复代码
+        _row("B1", "乙指数", 10000, scale=100),
+        _row("C1", "", 10000),
+    ]
+    monkeypatch.setattr(svc, "market_get", lambda *a, **k: _payload(rows))
+
+    out = svc.fetch_index_etfs(" 甲指数 ")
+
+    assert out == {
+        "index": "甲指数",
+        "items": [
+            {"code": "A2", "name": "ETFA2", "change_pct": -0.2},
+            {"code": "A1", "name": "ETFA1", "change_pct": 0.1},
+        ],
+        "count": 2,
+    }
+
+
+def test_fetch_index_etfs_requires_name_and_source(monkeypatch):
+    monkeypatch.setattr(svc, "market_get", lambda *a, **k: _payload([]))
+    for index in ("  ", "甲指数"):
+        try:
+            svc.fetch_index_etfs(index)
+        except svc.EtfIndexRankError:
+            continue
+        raise AssertionError(f"expected EtfIndexRankError for {index!r}")
+
+
+def test_etfs_route_filters_and_caches(monkeypatch):
+    discovery._cache.clear()
+    calls = []
+
+    def fake_fetch(index):
+        calls.append(index)
+        return {
+            "index": index,
+            "items": [{"code": "159995", "name": "芯片ETF华夏", "change_pct": 1.3}],
+            "count": 1,
+        }
+
+    monkeypatch.setattr(discovery.etf_index_rank_service, "fetch_index_etfs", fake_fetch)
+
+    first = asyncio.run(discovery.get_etf_index_etfs(index=" 芯片指数 "))
+    second = asyncio.run(discovery.get_etf_index_etfs(index="芯片指数"))
+
+    assert first["index"] == "芯片指数"
+    assert second is first
+    assert calls == ["芯片指数"]
+
+
+def test_etfs_route_requires_index(monkeypatch):
+    discovery._cache.clear()
+    try:
+        asyncio.run(discovery.get_etf_index_etfs(index="  "))
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 400
+        assert getattr(exc, "detail", {}).get("code") == "etf_index_required"
+    else:
+        raise AssertionError("expected 400")
+
+
+def test_etfs_route_maps_failures_to_503(monkeypatch):
+    discovery._cache.clear()
+
+    def fake_fetch(index):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(discovery.etf_index_rank_service, "fetch_index_etfs", fake_fetch)
+    try:
+        asyncio.run(discovery.get_etf_index_etfs(index="甲指数"))
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 503
+        assert getattr(exc, "detail", {}).get("code") == "etf_index_etfs_unavailable"
+    else:
+        raise AssertionError("expected 503")
+
+
 def _search_payload(rows):
     return {"code": "0", "result": rows}
 

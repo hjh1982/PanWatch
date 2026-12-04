@@ -268,6 +268,51 @@ def resolve_index_urls(names: list[str]) -> dict[str, str]:
     return urls
 
 
+def fetch_index_etfs(index: str) -> dict[str, Any]:
+    """某个跟踪指数下全部 ETF 的代码/名称/日涨幅,按规模从大到小。"""
+    name = (index or "").strip()
+    if not name:
+        raise EtfIndexRankError("缺少跟踪指数名称")
+    rows = _fetch_rows()
+    if not rows:
+        raise EtfIndexRankError("ETF之家指数列表不可用")
+
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in rows:
+        if str(row.get("index") or "").strip() != name:
+            continue
+        code = str(row.get("code") or "").strip()
+        if not code or code in seen or not row.get("close"):
+            continue
+        pct = _to_pct(row.get("rate"))
+        if pct is None:
+            continue
+        seen.add(code)
+        try:
+            scale = float(row.get("scale") or 0.0)
+        except (TypeError, ValueError):
+            scale = 0.0
+        items.append(
+            {
+                "code": code,
+                "name": str(row.get("name") or "").strip(),
+                "change_pct": pct,
+                "scale": scale,
+            }
+        )
+
+    items.sort(key=lambda x: (-x["scale"], x["code"]))
+    return {
+        "index": name,
+        "items": [
+            {"code": x["code"], "name": x["name"], "change_pct": x["change_pct"]}
+            for x in items
+        ],
+        "count": len(items),
+    }
+
+
 def fetch_index_rank(limit: int = 10) -> dict[str, Any]:
     limit = max(1, min(int(limit), 20))
     rows = _fetch_rows()

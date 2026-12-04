@@ -27,10 +27,11 @@ _HOST_KEY = "push2.eastmoney.com"
 _HOTMAP_API = "https://quote.eastmoney.com/stockhotmap/api"
 _HOTMAP_HOST_KEY = "quote.eastmoney.com"
 
-# 同一时段成交额对比:沪市用上证综指、深市用深证综指的分钟分时合计。
+# 东财大盘星图「比昨日」口径:沪指/深成指/北证50 三指数的分钟分时差额。
 _TRENDS_API = "https://push2his.eastmoney.com/api/qt/stock/trends2/get"
 _TRENDS_HOST_KEY = "push2his.eastmoney.com"
-_MARKET_INDEX_SECIDS = ("1.000001", "0.399106")
+_TRENDS_UT = "8dec03ba335b81bf4ebdf7b29ec27d15"
+_MARKET_INDEX_SECIDS = ("1.000001", "0.399001", "0.899050")
 
 _HEADERS = {
     "User-Agent": (
@@ -83,8 +84,8 @@ def _hotmap_industry_names(rows: list[str]) -> dict[int, str]:
     return names
 
 
-def _trend_sessions(payload: dict | None) -> list[list[tuple[str, float]]]:
-    """把分时行按日期分组(由旧到新),每行只保留 (HH:MM, 分钟成交额)。"""
+def _trend_points(payload: dict | None) -> list[tuple[str, float]]:
+    """解析 fields2=f51,f57 的分时行:"YYYY-MM-DD HH:MM,分钟成交额"。"""
     if not isinstance(payload, dict):
         return []
     data = payload.get("data")
@@ -93,27 +94,45 @@ def _trend_sessions(payload: dict | None) -> list[list[tuple[str, float]]]:
     rows = data.get("trends")
     if not isinstance(rows, list):
         return []
-    by_day: dict[str, list[tuple[str, float]]] = {}
+    points: list[tuple[str, float]] = []
     for row in rows:
         parts = str(row or "").split(",")
-        if len(parts) < 7:
+        if len(parts) < 2:
             continue
-        day, _, clock = parts[0].partition(" ")
-        amount = _to_float(parts[6])
-        if not day or not clock or amount is None or amount <= 0:
+        time = parts[0].strip()
+        amount = _to_float(parts[1])
+        if not time or amount is None or amount < 0:
             continue
-        by_day.setdefault(day, []).append((clock, amount))
-    return [by_day[day] for day in sorted(by_day)]
+        points.append((time, amount))
+    return points
 
 
-def _same_time_turnover(proxy: str | None) -> float | None:
-    """最新交易日与上一交易日「同一时刻」的累计成交额涨幅(%),取不到返回 None。
+def _same_time_amount_change(points: list[tuple[str, float]]) -> float | None:
+    """东财大盘星图「比昨日」算法:今日累计 − 昨日同时刻累计(元)。"""
+    if len(points) < 2:
+        return None
+    today, clock = points[-1][0].split(" ", 1)
+    if points[0][0].split(" ", 1)[0] == today:
+        return None  # 只有单日分时,无对比基准
+    prev_cut = next((i for i, (time, _) in enumerate(points) if time.endswith(clock)), None)
+    today_start = next((i for i, (time, _) in enumerate(points) if time.startswith(today)), None)
+    if prev_cut is None or today_start is None:
+        return None
+    prev_total = sum(amount for _, amount in points[:prev_cut])
+    last = len(points) - 1
+    if today_start == last:
+        today_start = last - 1
+    today_total = sum(amount for _, amount in points[today_start:last])
+    return today_total - prev_total
 
-    盘中今日只走到当前分钟,因此上一交易日也只累计到相同 HH:MM，
-    避免拿半日成交额与上一交易日全天对比。
+
+def _same_time_amount_change_all(proxy: str | None) -> float | None:
+    """三指数分别取分时并累加「比昨日」差额,任一指数可用即返回。
+
+    push2his 偶发断连,单个指数失败不影响其余两个。
     """
-    today_total = 0.0
-    prev_total = 0.0
+    total = 0.0
+    usable = 0
     for secid in _MARKET_INDEX_SECIDS:
         try:
             payload = market_get(
@@ -121,34 +140,30 @@ def _same_time_turnover(proxy: str | None) -> float | None:
                 host_key=_TRENDS_HOST_KEY,
                 params={
                     "secid": secid,
-                    "fields1": "f1,f2,f3,f7",
-                    "fields2": "f51,f52,f53,f54,f55,f56,f57,f58",
+                    "fields1": "f1",
+                    "fields2": "f51,f57",
+                    "ut": _TRENDS_UT,
                     "ndays": "2",
                     "iscr": "0",
+                    "iscca": "0",
                 },
                 headers=_HEADERS,
                 proxy=proxy,
                 verify=False,
                 parse="json",
-                retries=1,
+                retries=2,
                 timeout=8,
                 min_interval_s=0.2,
                 log_label="大盘分时成交额",
             )
         except Exception:
-            return None
-        sessions = _trend_sessions(payload)
-        if len(sessions) < 2:
-            return None
-        today, prev = sessions[-1], sessions[-2]
-        cutoff = today[-1][0] if today else ""
-        if not cutoff:
-            return None
-        today_total += sum(amount for _, amount in today)
-        prev_total += sum(amount for clock, amount in prev if clock <= cutoff)
-    if prev_total <= 0 or today_total <= 0:
-        return None
-    return (today_total - prev_total) / prev_total * 100
+            continue
+        diff = _same_time_amount_change(_trend_points(payload))
+        if diff is None:
+            continue
+        total += diff
+        usable += 1
+    return total if usable else None
 
 
 class DiscoveryVendor:
@@ -387,7 +402,7 @@ class DiscoveryVendor:
             down=down,
             amount=amount or None,
             market_value=market_value or None,
-            amount_change_pct=_same_time_turnover(proxy),
+            amount_change=_same_time_amount_change_all(proxy),
             as_of=int(as_of) if isinstance(as_of, (int, float)) else None,
         )
 
