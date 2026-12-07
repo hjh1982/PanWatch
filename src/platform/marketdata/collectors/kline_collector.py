@@ -353,6 +353,17 @@ def _detect_kline_pattern(klines: list[KlineData]) -> str | None:
         else:
             return "射击之星"
 
+    # 螺旋桨：小实体 + 上下影线均较长且大致对称，表示多空僵持
+    if body_ratio <= 0.3:
+        upper_ratio = upper_shadow / total_range
+        lower_ratio = lower_shadow / total_range
+        symmetric = min(upper_ratio, lower_ratio) >= 0.5 * max(upper_ratio, lower_ratio)
+        # 用前 14 日 ATR 过滤横盘小波动，避免窄幅整理被误判
+        prev_atr = _calculate_atr(klines[:-1], period=14)
+        wide_enough = prev_atr is None or total_range >= 1.2 * prev_atr
+        if upper_ratio >= 0.2 and lower_ratio >= 0.2 and symmetric and wide_enough:
+            return "螺旋桨"
+
     # 吞没形态
     prev_body = abs(prev.close - prev.open)
     if body > prev_body * 1.5:
@@ -372,6 +383,11 @@ def _detect_kline_pattern(klines: list[KlineData]) -> str | None:
             return "大阴线"
 
     return None
+
+
+def detect_spinning_tops(klines: list[KlineData]) -> list[bool]:
+    """逐根标记螺旋桨形态(只用当日及之前的数据,避免未来函数)。"""
+    return [_detect_kline_pattern(klines[: i + 1]) == "螺旋桨" for i in range(len(klines))]
 
 
 def _find_cross_days(

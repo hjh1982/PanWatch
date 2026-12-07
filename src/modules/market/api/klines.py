@@ -4,7 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from src.platform.marketdata.collectors.kline_collector import KlineCollector
+from src.modules.market import spinning_top_scan_service
+from src.platform.marketdata.collectors.kline_collector import KlineCollector, detect_spinning_tops
 from src.platform.marketdata.models import MarketCode
 from src.web.errors import api_error
 
@@ -39,6 +40,7 @@ def _parse_market(market: str) -> MarketCode:
 
 
 def _serialize_klines(klines) -> list[dict]:
+    flags = detect_spinning_tops(klines)
     return [
         {
             "date": k.date,
@@ -47,8 +49,9 @@ def _serialize_klines(klines) -> list[dict]:
             "high": k.high,
             "low": k.low,
             "volume": k.volume,
+            "spinning_top": flags[i],
         }
-        for k in klines
+        for i, k in enumerate(klines)
     ]
 
 
@@ -99,6 +102,21 @@ def _aggregate_klines(klines, interval: str) -> list:
         )
     out.sort(key=lambda k: k.date)
     return out
+
+
+@router.post("/spinning-top-scan/start")
+def start_spinning_top_scan():
+    """启动全A螺旋桨扫描（后台线程）；已在跑时返回当前进度。"""
+    try:
+        return spinning_top_scan_service.start_scan()
+    except RuntimeError as exc:
+        raise api_error(400, "scan_unavailable", str(exc))
+
+
+@router.get("/spinning-top-scan/status")
+def spinning_top_scan_status():
+    """查询全A螺旋桨扫描进度与命中列表。"""
+    return spinning_top_scan_service.get_state()
 
 
 @router.get("/{symbol}")

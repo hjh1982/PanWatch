@@ -15,6 +15,7 @@ type KlineItem = {
   high: number
   low: number
   volume: number
+  spinning_top?: boolean
 }
 
 type KlinesResponse = {
@@ -37,6 +38,7 @@ type HoverTipRow = {
   macd: number | null
   signal: number | null
   rsi6: number | null
+  spinningTop: boolean
 }
 
 type HoverTip = {
@@ -173,6 +175,7 @@ export default function InteractiveKline(props: {
   const [error, setError] = useState<string>('')
   const [data, setData] = useState<KlineItem[]>([])
   const [showRsi, setShowRsi] = useState(true)
+  const [showPatterns, setShowPatterns] = useState(true)
   const [hoverTip, setHoverTip] = useState<HoverTip>({ visible: false, x: 0, y: 0, row: null })
 
   const fixedDays = useMemo(() => {
@@ -350,6 +353,19 @@ export default function InteractiveKline(props: {
     })
     candleSeries.setData(series.candles)
 
+    if (showPatterns) {
+      const markers = series.klines
+        .map(k => {
+          const time = k.spinning_top ? parseBusinessDay(k.date) : null
+          return time ? { time, position: 'aboveBar', color: '#f59e0b', shape: 'circle', text: tr('patternMarker') } : null
+        })
+        .filter(Boolean) as any[]
+      if (markers.length) {
+        if (typeof LW.createSeriesMarkers === 'function') LW.createSeriesMarkers(candleSeries, markers)
+        else candleSeries.setMarkers?.(markers)
+      }
+    }
+
     const volSeries = addHistogram(chart, LW, {
       priceScaleId: 'vol',
       priceFormat: { type: 'volume' },
@@ -495,7 +511,7 @@ export default function InteractiveKline(props: {
 
       const k = series.klines[idx]
       const tooltipWidth = 280
-      const tooltipHeight = 152
+      const tooltipHeight = 168
       let x = point.x + 12
       let y = point.y + 12
       if (x + tooltipWidth > container.clientWidth - 6) x = point.x - tooltipWidth - 12
@@ -519,6 +535,7 @@ export default function InteractiveKline(props: {
           macd: series.macd.macd[idx],
           signal: series.macd.signal[idx],
           rsi6: series.rsi6[idx],
+          spinningTop: !!k.spinning_top,
         },
       })
     })
@@ -553,7 +570,7 @@ export default function InteractiveKline(props: {
         // ignore
       }
     }
-  }, [series, lwReady, showRsi, indexByDate, interval, palette])
+  }, [series, lwReady, showRsi, showPatterns, indexByDate, interval, palette])
 
   return (
     <div className="card p-4 md:p-5">
@@ -562,6 +579,9 @@ export default function InteractiveKline(props: {
         <div className="flex items-center gap-2 flex-wrap">
           <Button variant={showRsi ? 'default' : 'secondary'} size="sm" className="h-8 px-2.5" onClick={() => setShowRsi(v => !v)}>
             {tr('rsi')}
+          </Button>
+          <Button variant={showPatterns ? 'default' : 'secondary'} size="sm" className="h-8 px-2.5" onClick={() => setShowPatterns(v => !v)}>
+            {tr('patterns')}
           </Button>
           <div className="inline-flex rounded-lg border border-border/60 bg-accent/20 p-0.5">
             {([
@@ -645,6 +665,9 @@ export default function InteractiveKline(props: {
               <span>{tr('hover.macd')} <span className="font-mono text-foreground">{hoverTip.row.macd != null ? hoverTip.row.macd.toFixed(3) : '--'}</span></span>
               <span>{tr('hover.signal')} <span className="font-mono text-foreground">{hoverTip.row.signal != null ? hoverTip.row.signal.toFixed(3) : '--'}</span></span>
               <span>{tr('hover.rsi')} <span className="font-mono text-foreground">{hoverTip.row.rsi6 != null ? hoverTip.row.rsi6.toFixed(1) : '--'}</span></span>
+              {hoverTip.row.spinningTop && (
+                <span className="col-span-2 text-amber-600">{tr('hover.pattern')} <span className="font-medium">{tr('patternMarker')}</span></span>
+              )}
             </div>
           </div>
         ) : null}

@@ -103,6 +103,27 @@ interface QuoteRequestItem {
   market: string
 }
 
+interface FullScanHit {
+  symbol: string
+  name: string
+  market: string
+  date: string
+  close: number
+  change_pct: number | null
+}
+
+interface FullScanState {
+  id: string | null
+  status: 'idle' | 'running' | 'done' | 'failed'
+  total: number
+  scanned: number
+  hits: FullScanHit[]
+  errors: number
+  started_at: string | null
+  finished_at: string | null
+  message: string
+}
+
 
 interface StockForm {
   symbol: string
@@ -262,6 +283,10 @@ export default function StocksPage() {
   const [quotesLoading, setQuotesLoading] = useState(false)
   // Keyed by `${market}:${symbol}` to avoid cross-market symbol collisions
   const [klineSummaries, setKlineSummaries] = useState<Record<string, KlineSummary>>({})
+
+  // 全A螺旋桨扫描（后台任务，页面轮询进度）
+  const [fullScan, setFullScan] = useState<FullScanState | null>(null)
+  const [fullScanStarting, setFullScanStarting] = useState(false)
 
   // Auto-refresh (持久化到 localStorage)
   const [autoRefresh, setAutoRefresh] = useLocalStorage('panwatch_stocks_autoRefresh', false)
@@ -821,6 +846,40 @@ export default function StocksPage() {
     next.delete('market')
     setSearchParams(next, { replace: true })
   }, [openKlineDialog, searchParams, setSearchParams])
+
+  // 全A扫描：进入页面先同步后台任务状态，运行中则每 2.5s 轮询
+  useEffect(() => {
+    let alive = true
+    fetchAPI<FullScanState>('/klines/spinning-top-scan/status')
+      .then(state => { if (alive) setFullScan(state) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (fullScan?.status !== 'running') return
+    const timer = setTimeout(async () => {
+      try {
+        const state = await fetchAPI<FullScanState>('/klines/spinning-top-scan/status')
+        setFullScan(state)
+      } catch {
+        // 轮询失败静默，下一轮再试
+      }
+    }, 2500)
+    return () => clearTimeout(timer)
+  }, [fullScan])
+
+  const startFullScan = useCallback(async () => {
+    setFullScanStarting(true)
+    try {
+      const state = await fetchAPI<FullScanState>('/klines/spinning-top-scan/start', { method: 'POST' })
+      setFullScan(state)
+    } catch (e) {
+      console.error('全A扫描启动失败:', e)
+    } finally {
+      setFullScanStarting(false)
+    }
+  }, [])
 
   // Open news dialog - pass stock name for more stable search
   const openNewsDialog = useCallback((stockName?: string) => {
@@ -1505,6 +1564,34 @@ export default function StocksPage() {
     return { suggestion: null, kline: null }
   }
 
+  // 今日螺旋桨：持仓 + 自选的最新日 K 命中形态
+  const spinningTopHits = useMemo(() => {
+    const entries = new Map<string, { symbol: string; market: string; name: string; hasPosition: boolean }>()
+    for (const stock of stocks) {
+      const market = stock.market || 'CN'
+      entries.set(`${market}:${stock.symbol}`, { symbol: stock.symbol, market, name: stock.name, hasPosition: false })
+    }
+    for (const account of portfolio?.accounts || []) {
+      for (const pos of account.positions) {
+        const market = pos.market || 'CN'
+        const key = `${market}:${pos.symbol}`
+        entries.set(key, { symbol: pos.symbol, market, name: entries.get(key)?.name || pos.name, hasPosition: true })
+      }
+    }
+    const hits: Array<{ symbol: string; market: string; name: string; hasPosition: boolean; asof?: string }> = []
+    for (const [key, info] of entries) {
+      const summary = klineSummaries[key]
+      if (summary?.kline_pattern === '螺旋桨') hits.push({ ...info, asof: summary.asof })
+    }
+    hits.sort((a, b) => Number(b.hasPosition) - Number(a.hasPosition) || a.market.localeCompare(b.market) || a.symbol.localeCompare(b.symbol))
+    return hits
+  }, [stocks, portfolio, klineSummaries])
+
+  const sortedFullScanHits = useMemo(() => {
+    if (!fullScan) return []
+    return [...fullScan.hits].sort((a, b) => (b.change_pct ?? -999) - (a.change_pct ?? -999))
+  }, [fullScan])
+
   const unpricedAccountIds = new Set(
     (portfolio?.accounts || []).filter(account => account.positions.some(position => position.current_price == null)).map(account => account.id),
   )
@@ -1896,6 +1983,97 @@ export default function StocksPage() {
             {stockT('stocksPage.messages.watch')} <span className="ml-1 font-mono text-[11px] opacity-70">{watchlistCount}</span>
           </button>
         </div>
+      </div>
+
+      <div className="card mb-4 p-3">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h3 className="text-[13px] font-semibold text-foreground">{stockT('stocksPage.messages.spinningTopTitle')}</h3>
+          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">{spinningTopHits.length}</span>
+          <span className="text-[11px] text-muted-foreground">
+            {spinningTopHits.length > 0 ? stockT('stocksPage.messages.spinningTopHint') : stockT('stocksPage.messages.spinningTopEmpty')}
+          </span>
+          <button
+            type="button"
+            onClick={startFullScan}
+            disabled={fullScan?.status === 'running' || fullScanStarting}
+            title={stockT('stocksPage.messages.spinningTopScanHint')}
+            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border/60 bg-accent/40 px-2.5 py-1 text-[11px] text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${fullScan?.status === 'running' ? 'animate-spin' : ''}`} />
+            {fullScan?.status === 'running' ? stockT('stocksPage.messages.spinningTopScanning') : stockT('stocksPage.messages.spinningTopScanAll')}
+          </button>
+        </div>
+        {spinningTopHits.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {spinningTopHits.map(hit => (
+              <button
+                key={`${hit.market}:${hit.symbol}`}
+                type="button"
+                onClick={() => openKlineDialog(hit.symbol, hit.market, hit.name, hit.hasPosition)}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-[11px] transition-colors hover:bg-amber-500/10"
+              >
+                <span className="font-mono font-semibold text-foreground">{hit.symbol}</span>
+                <span className="text-muted-foreground">{hit.name}</span>
+                {hit.hasPosition && (
+                  <span className="rounded bg-primary/10 px-1 text-[9px] text-primary">{stockT('stocksPage.messages.spinningTopHeld')}</span>
+                )}
+                {hit.asof && <span className="text-[10px] text-muted-foreground/70">{hit.asof.slice(5)}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {fullScan && fullScan.status !== 'idle' && (
+          <div className="mt-3 border-t border-border/40 pt-2.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              <span className="font-medium text-foreground">{stockT('stocksPage.messages.spinningTopScanResults')}</span>
+              <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600">{fullScan.hits.length}</span>
+              {fullScan.status === 'running' && (
+                <span>{stockT('stocksPage.messages.spinningTopScanProgress', { scanned: fullScan.scanned.toLocaleString(), total: fullScan.total.toLocaleString() })}</span>
+              )}
+              {fullScan.status === 'running' && fullScan.message && (
+                <span className="text-amber-600">{fullScan.message}</span>
+              )}
+              {fullScan.status === 'done' && (
+                <span>{stockT('stocksPage.messages.spinningTopScanDone', { count: fullScan.hits.length })}</span>
+              )}
+              {fullScan.status === 'failed' && (
+                <span className="text-red-500">{fullScan.message || stockT('stocksPage.messages.spinningTopScanFailed')}</span>
+              )}
+              {fullScan.errors > 0 && (
+                <span>{stockT('stocksPage.messages.spinningTopScanErrors', { count: fullScan.errors })}</span>
+              )}
+            </div>
+            {fullScan.status === 'running' && (
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-accent/40">
+                <div
+                  className="h-full rounded-full bg-amber-500 transition-all"
+                  style={{ width: `${fullScan.total > 0 ? Math.min(100, (fullScan.scanned / fullScan.total) * 100) : 0}%` }}
+                />
+              </div>
+            )}
+            {sortedFullScanHits.length > 0 && (
+              <div className="mt-2 flex max-h-[320px] flex-wrap gap-2 overflow-y-auto scrollbar">
+                {sortedFullScanHits.map(hit => (
+                  <button
+                    key={hit.symbol}
+                    type="button"
+                    onClick={() => openKlineDialog(hit.symbol, 'CN', hit.name)}
+                    className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-[11px] transition-colors hover:bg-amber-500/10"
+                  >
+                    <span className="font-mono font-semibold text-foreground">{hit.symbol}</span>
+                    <span className="text-muted-foreground">{hit.name}</span>
+                    {hit.change_pct != null && (
+                      <span className={marketSignTextClass(hit.change_pct)}>
+                        {hit.change_pct > 0 ? '+' : ''}{hit.change_pct.toFixed(2)}%
+                      </span>
+                    )}
+                    {hit.date && <span className="text-[10px] text-muted-foreground/70">{hit.date.slice(5)}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Add Stock Dialog */}
