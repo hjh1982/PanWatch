@@ -1,10 +1,21 @@
+import pytest
+
 import marketdata.vendors.kline as kv
 from marketdata.symbol import Symbol
 from marketdata.types import Bar
 
 
+@pytest.fixture(autouse=True)
+def _reset_kline_host_cooldown(monkeypatch):
+    monkeypatch.setattr(kv, "_HOST_FAIL_UNTIL", {})
+    yield
+
+
 def test_tencent_kline_parses(monkeypatch):
-    js = 'kline_dayqfq={"data":{"sh600519":{"day":[["2026-07-01","1","3","4","0.5","100"],["2026-07-02","3","5","6","2","200"]]}}};'
+    rows = [[f"2026-07-{i:02d}", "1", "3", "4", "0.5", "100"] for i in range(1, 31)]
+    rows += [[f"2026-08-{i:02d}", "3", "5", "6", "2", "200"] for i in range(1, 31)]
+    js = 'kline_dayqfq=' + __import__("json").dumps({"data": {"sh600519": {"day": rows}}}) + ";"
+
     def fake_get(url, **kwargs):
         assert url == "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
         assert kwargs["host_key"] == "web.ifzq.gtimg.cn"
@@ -12,8 +23,75 @@ def test_tencent_kline_parses(monkeypatch):
 
     monkeypatch.setattr(kv, "market_get", fake_get)
     out = kv.TencentKlineVendor().fetch([Symbol.parse("600519")], {"days": 60})
-    assert len(out) == 2 and isinstance(out[0], Bar)
-    assert out[0].date == "2026-07-01" and out[0].close == 3.0 and out[1].volume == 200.0
+    assert len(out) == 60 and isinstance(out[0], Bar)
+    assert out[0].date == "2026-07-01" and out[0].close == 3.0 and out[-1].volume == 200.0
+
+
+def test_tencent_kline_falls_back_to_proxy_host_when_waf(monkeypatch):
+    """主口被 WAF(返空)→ 换 proxy 同构口,裸 JSON 也要能解析。"""
+    import json as _j
+
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if url == kv._TENCENT_FALLBACK_URL:
+            return _j.dumps({"data": {"sh600900": {"qfqday": [
+                ["2026-07-01", "1", "3", "4", "0.5", "100"]]}}})
+        return None  # 主口 501 挑战页 → market_get 返回 None
+
+    monkeypatch.setattr(kv, "market_get", fake_get)
+    out = kv.fetch_tencent_kline_raw("sh600900", 60)
+    # 主口 None → 冷却;备用口 1 根 <60 → 再兜底新浪(fake 返回非 list → 空)
+    assert calls[:2] == [kv._TENCENT_URL, kv._TENCENT_FALLBACK_URL]
+    assert kv._HOST_FAIL_UNTIL.get("web.ifzq.gtimg.cn", 0) > 0
+    assert len(out) == 1 and out[0].close == 3.0 and out[0].volume == 100.0
+
+
+def test_tencent_kline_skips_primary_during_waf_cooldown(monkeypatch):
+    """主口冷却期内直接走备用口,不再对 WAF 挑战页白打请求。"""
+    import time as _t
+
+    monkeypatch.setattr(kv, "_HOST_FAIL_UNTIL", {"web.ifzq.gtimg.cn": _t.monotonic() + 60})
+    rows = [[f"2026-07-{i:02d}", "1", "3", "4", "0.5", "100"] for i in range(1, 31)]
+    rows += [[f"2026-08-{i:02d}", "3", "5", "6", "2", "200"] for i in range(1, 31)]
+    proxy_js = __import__("json").dumps({"data": {"sh600900": {"qfqday": rows}}})
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return proxy_js
+
+    monkeypatch.setattr(kv, "market_get", fake_get)
+    out = kv.fetch_tencent_kline_raw("sh600900", 60)
+    assert calls == [kv._TENCENT_FALLBACK_URL]
+    assert len(out) == 60
+
+
+def test_tencent_kline_falls_back_to_sina_for_cn(monkeypatch):
+    """腾讯两路都被 WAF → CN 日K 兜底新浪(不同公司/主机)。"""
+    import time as _t
+
+    monkeypatch.setattr(kv, "_HOST_FAIL_UNTIL", {
+        "web.ifzq.gtimg.cn": _t.monotonic() + 60,
+        "proxy.finance.qq.com": _t.monotonic() + 60,
+    })
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return [{"day": f"2026-07-{i:02d}", "open": "1", "high": "4",
+                 "low": "0.5", "close": "3", "volume": "100"} for i in range(1, 31)]
+
+    monkeypatch.setattr(kv, "market_get", fake_get)
+    out = kv.fetch_tencent_kline_raw("sh600900", 60)
+    assert calls == [kv._SINA_URL]
+    assert len(out) == 30 and out[0].close == 3.0
+
+    # 港股符号不走新浪兜底
+    calls.clear()
+    assert kv.fetch_tencent_kline_raw("hkHSI", 60) == []
+    assert calls == []
 
 
 def test_eastmoney_kline_parses(monkeypatch):
