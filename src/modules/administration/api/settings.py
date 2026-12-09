@@ -58,6 +58,9 @@ SETTING_DESCRIPTIONS = {
     "notify_dedupe_ttl_overrides": "通知幂等窗口覆盖（JSON，空为默认）",
     "stock_link_platform": "股票链接平台（点击股票代码跳转的行情网站）",
     "panwatch_base_url": "PanWatch 公开访问地址（用于通知里的分析详情页链接，如 https://panwatch.example.com）",
+    "feishu_app_id": "飞书自建应用 App ID（与 App Secret 一起填写后，公告摘要会生成飞书云文档并推送链接）",
+    "feishu_app_secret": "飞书自建应用 App Secret（需开通 docx:document 权限并发布应用版本）",
+    "feishu_folder_token": "飞书云文档文件夹 token（可留空；留空时建在应用根目录，生成的文档为互联网公开可读）",
 }
 
 SETTING_KEYS = list(SETTING_DESCRIPTIONS.keys())

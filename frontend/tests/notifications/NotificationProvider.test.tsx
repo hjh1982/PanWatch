@@ -204,7 +204,8 @@ describe('global notifications', () => {
   it('lists an announcement digest and opens the announcements page', async () => {
     const item: NotificationItem = {
       ...notice(1030), source: 'announcement', event_type: 'announcement_digest', template_key: 'announcement_digest',
-      title: '公告摘要 3 天', template_params: { day: '2026-12-04', days: 3, total: 12, important: 2 },
+      title: '公告摘要 3 天',
+      template_params: { day: '2026-12-04', days: 3, total: 12, important: 2, url: 'https://feishu.cn/docx/doxcn1' },
       actions: [{ kind: 'announcement_digest', day: '2026-12-04', days: 3 }],
     }
     vi.mocked(notificationsApi.list).mockResolvedValue({ items: [item], next_cursor: null, observed_id: item.id })
@@ -213,6 +214,7 @@ describe('global notifications', () => {
     fireEvent.click(await screen.findByRole('button', { name: '查看全部通知' }))
     expect(await screen.findByText('公告摘要 3 天')).toBeTruthy()
     expect(screen.getByText('2026-12-04 共 12 条公告，重要 2 条。')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '打开飞书文档' }).getAttribute('href')).toBe('https://feishu.cn/docx/doxcn1')
     fireEvent.click(screen.getByRole('button', { name: '查看公告' }))
     expect(await screen.findByText('/announcements')).toBeTruthy()
     expect(notificationsApi.target).toHaveBeenCalledWith(1030)

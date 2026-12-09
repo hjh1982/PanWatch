@@ -12,11 +12,12 @@ from typing import Any, Iterable, Sequence
 from sqlalchemy.orm import Session, defer
 
 from src.modules.notifications import sources as notification_sources
-from src.platform.notifications.notifier import NotifierManager
+from src.platform.notifications.notifier import NotifierManager, get_global_proxy
 from src.platform.persistence.database import SessionLocal as MainSessionLocal
 from src.platform.persistence.models import NotifyChannel, Position, Stock
 from src.web.datetime import as_utc
 
+from . import feishu_doc
 from .collector import AnnouncementItem, fetch_announcements, fetch_fulltext
 from .models import AnnouncementRecord
 from .storage import SessionLocal
@@ -336,10 +337,16 @@ def render_text(digest: dict[str, Any]) -> str:
 
 
 async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
-    """把摘要推送到默认通知渠道（无默认时退回全部启用渠道），并写入通知中心。"""
+    """飞书文档优先：配置了飞书应用就生成文档并推送链接，失败时回退全文。"""
     digest = build_digest(db, days=days)
     text = render_text(digest)
+    day = str(digest.get("generated_at", ""))[:10]
+    summary = "共 %s 条 · 重要 %s · 例行 %s" % (
+        digest.get("total", 0), digest.get("important", 0), digest.get("routine", 0),
+    )
     main = MainSessionLocal()
+    doc_url = ""
+    feishu_error = ""
     try:
         channels = (
             main.query(NotifyChannel)
@@ -350,22 +357,36 @@ async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
             channels = main.query(NotifyChannel).filter(NotifyChannel.enabled.is_(True)).all()
         if not channels:
             return {"channels": 0, "result": {"success": False, "error": "没有可用的通知渠道"}}
+        feishu_config = feishu_doc.load_config(main)
+        if feishu_config:
+            try:
+                doc_url = await feishu_doc.create_digest_document(
+                    digest, config=feishu_config, proxy=get_global_proxy(),
+                )
+            except Exception as exc:
+                feishu_error = str(exc)
+                logger.warning("公告摘要飞书文档创建失败，回退为纯文本: %s", exc)
         manager = NotifierManager()
         for channel in channels:
             manager.add_channel(channel.type, channel.config or {})
         notification_sources.announcement_digest(
             main,
-            day=str(digest.get("generated_at", ""))[:10],
+            day=day,
             days=days,
             total=int(digest.get("total", 0)),
             important=int(digest.get("important", 0)),
             routine=int(digest.get("routine", 0)),
+            url=doc_url,
         )
         main.commit()
     finally:
         main.close()
-    result = await manager.notify_with_result("公告摘要 %s 天" % days, text)
-    return {"channels": len(channels), "result": result}
+    content = "\n".join(["【公告摘要】%s" % day, summary, "飞书文档：%s" % doc_url]) if doc_url else text
+    result = await manager.notify_with_result("公告摘要 %s 天" % days, content)
+    payload = {"channels": len(channels), "result": result, "doc_url": doc_url}
+    if feishu_error:
+        payload["feishu_error"] = feishu_error
+    return payload
 
 
 # ── AI 解读 ───────────────────────────────────────────────────────────

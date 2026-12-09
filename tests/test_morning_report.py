@@ -1,6 +1,7 @@
 """每日晨报：数据解析、提要拆分、非交易日跳过、Bark 直连推送。"""
 
 import asyncio
+import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -14,6 +15,16 @@ from src.platform.runtime.config import AppConfig, Settings
 
 # 收集阶段捕获真实实现（conftest 会在 setup 阶段把 bark.send 换成 no-op）
 _REAL_BARK_SEND = bark.send
+
+
+@pytest.fixture(autouse=True)
+def _no_feishu_doc(monkeypatch):
+    """默认不建飞书文档，避免测试触达真实飞书配置/网络；需要时在用例内覆盖。"""
+
+    async def _empty(**kwargs):
+        return ""
+
+    monkeypatch.setattr(mr.brief_doc, "create_if_configured", _empty)
 
 
 def _context(**settings_overrides) -> AgentContext:
@@ -231,6 +242,121 @@ def test_send_notification_without_bark_channel_skips(monkeypatch):
     out = asyncio.run(mr.MorningReportAgent().send_notification(_context(), result))
     assert out == {"success": False, "skipped": "no_bark_channel"}
     assert called is False
+
+
+def test_brief_sections_bullets_become_topic_table():
+    """「· 主题：内容」转成 主题/内容 两列表格，标题去掉 **。"""
+    content = "\n".join([
+        "一句话提要",
+        "",
+        "**一、隔夜全球市场**",
+        "· 美股：道指 +0.5%",
+        "· 商品：金油铜齐涨",
+        "",
+        "**五、今日关注与策略**",
+        "维持均衡配置，关注煤炭与电解铝。",
+        "以上内容由AI生成，仅供参考，不构成投资建议",
+    ])
+    sections = mr.brief_doc.brief_sections(content)
+    assert [s["heading"] for s in sections] == ["一、隔夜全球市场", "五、今日关注与策略"]
+    first = sections[0]
+    assert "table" in first and "paragraphs" not in first
+    rows = first["table"]["rows"]
+    assert [cell[0]["text_run"]["content"] for cell in rows[0]] == ["主题", "内容"]
+    assert [cell[0]["text_run"]["content"] for cell in rows[1]] == ["美股", "道指 +0.5%"]
+    assert [cell[0]["text_run"]["content"] for cell in rows[2]] == ["商品", "金油铜齐涨"]
+    second = sections[1]
+    assert "table" not in second
+    assert second["paragraphs"] == ["维持均衡配置，关注煤炭与电解铝。"]
+
+
+def test_brief_sections_default_topic_without_colon():
+    """没有冒号的要点归入「要点」列。"""
+    sections = mr.brief_doc.brief_sections("**三、昨日A股复盘**\n· 上证指数 +0.10%")
+    row = sections[0]["table"]["rows"][1]
+    assert [cell[0]["text_run"]["content"] for cell in row] == ["要点", "上证指数 +0.10%"]
+
+
+def test_doc_title_keeps_date_without_duplication():
+    """标题自带日期时不再追加 ISO 日期；缺日期时补上。"""
+    today = datetime.date.today()
+    md = today.strftime("%m月%d日")
+    titled = "【A股晨报】%s 星期二" % md
+    assert mr.brief_doc._doc_title(titled) == "A股晨报 %s 星期二" % md
+    assert mr.brief_doc._doc_title("A股晨报") == "A股晨报 %s" % today.isoformat()
+
+
+def test_send_notification_pushes_doc_link(monkeypatch):
+    """创建飞书文档成功时，Bark 正文给文档链接，并带上 url。"""
+    sent = {}
+
+    async def fake_send(key, title, body, **kwargs):
+        sent.update(key=key, title=title, body=body, **kwargs)
+        return {"success": True}
+
+    async def fake_doc(**kwargs):
+        assert kwargs["subtitle"] == "提要"
+        return "https://feishu.cn/docx/abc"
+
+    monkeypatch.setattr(mr.bark, "send", fake_send)
+    monkeypatch.setattr(mr.brief_doc, "create_if_configured", fake_doc)
+    monkeypatch.setattr(
+        mr, "resolve_bark_channel",
+        lambda name: SimpleNamespace(type="bark", config={"device_key": "k"}),
+    )
+    result = mr.AnalysisResult(
+        agent_name="morning_report", title="【A股晨报】11月10日 星期一",
+        content="提要\n\n正文", notify_content="正文", raw_data={"subtitle": "提要"},
+    )
+    out = asyncio.run(mr.MorningReportAgent().send_notification(_context(), result))
+    assert out["success"] is True
+    assert sent["body"] == "飞书文档：https://feishu.cn/docx/abc"
+    assert sent["url"] == "https://feishu.cn/docx/abc"
+    assert sent["subtitle"] == "提要" and sent["group"] == "晨报"
+
+
+def test_send_notification_falls_back_to_text_without_doc(monkeypatch):
+    """飞书未配置或建文档失败时，仍按原文推送且不带链接。"""
+    sent = {}
+
+    async def fake_send(key, title, body, **kwargs):
+        sent.update(body=body, **kwargs)
+        return {"success": True}
+
+    monkeypatch.setattr(mr.bark, "send", fake_send)
+    monkeypatch.setattr(
+        mr, "resolve_bark_channel",
+        lambda name: SimpleNamespace(type="bark", config={"device_key": "k"}),
+    )
+    result = mr.AnalysisResult(agent_name="morning_report", title="t", content="正文")
+    asyncio.run(mr.MorningReportAgent().send_notification(_context(), result))
+    assert sent["body"] == "正文"
+    assert "url" not in sent
+
+
+def test_send_notification_skipped_does_not_create_doc(monkeypatch):
+    """非交易日跳过时不建文档。"""
+    created = False
+
+    async def fake_doc(**kwargs):
+        nonlocal created
+        created = True
+        return "https://feishu.cn/docx/x"
+
+    async def fake_send(key, title, body, **kwargs):
+        return {"success": True}
+
+    monkeypatch.setattr(mr.bark, "send", fake_send)
+    monkeypatch.setattr(mr.brief_doc, "create_if_configured", fake_doc)
+    monkeypatch.setattr(
+        mr, "resolve_bark_channel",
+        lambda name: SimpleNamespace(type="bark", config={"device_key": "k"}),
+    )
+    result = mr.AnalysisResult(
+        agent_name="morning_report", title="t", content="跳过", raw_data={"skipped": True},
+    )
+    asyncio.run(mr.MorningReportAgent().send_notification(_context(), result))
+    assert created is False
 
 
 def test_resolve_bark_channel_skips_other_types_and_empty_keys(monkeypatch):

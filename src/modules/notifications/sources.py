@@ -50,9 +50,11 @@ def price_hit(db, hit, rule):
         template_params=dict(symbol=stock.symbol, market=stock.market, price=(hit.trigger_snapshot.get('quote') or {}).get('current_price')))
 
 
-def announcement_digest(db, *, day, days, total, important, routine):
+def announcement_digest(db, *, day, days, total, important, routine, url=''):
+    params = dict(day=day, days=days, total=total, important=important, routine=routine)
+    if url:
+        params['url'] = url
     return NotificationService(db).publish(source='announcement', event_type='announcement_digest',
         dedupe_key=f'announcement_digest:{day}:{days}', subject_kind='announcement_digest', subject_id=f'{day}:{days}',
         title=f'公告摘要 {days} 天', group_key='announcement', action=dict(kind='announcement_digest', day=day, days=days),
-        template_params=dict(day=day, days=days, total=total, important=important, routine=routine),
-        toast_eligible=False)
+        template_params=params, toast_eligible=False)

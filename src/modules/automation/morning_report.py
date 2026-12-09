@@ -1,7 +1,7 @@
 """每日晨报 Agent — 移植自 share/task/daily_report_push.py。
 
-盘前抓取隔夜全球市场数据 → AI 按晨报模板生成 → 直连 Bark 推送（分组「晨报」，
-副标题为一句话提要，点击通知直接回到 Bark）。
+盘前抓取隔夜全球市场数据 → AI 按晨报模板生成 → 生成研报式飞书文档（未配置飞书时回退纯文本）
+→ Bark 推送文档链接（分组「晨报」，副标题为一句话提要）。
 数据源：新浪行情、新浪财经7x24、东财、CCTD、akshare（A股复盘/库存）。
 无法获取的项按模板标注「暂未获取」，禁止编造。
 """
@@ -12,6 +12,7 @@ import logging
 import re
 from pathlib import Path
 
+from src.modules.automation import brief_doc
 from src.modules.automation.base import AgentContext, AnalysisResult, BaseAgent
 from src.modules.research.analysis_history import save_analysis
 from src.platform.marketdata.collectors.market_http import market_get
@@ -389,12 +390,21 @@ class MorningReportAgent(BaseAgent):
         channel = await asyncio.to_thread(resolve_bark_channel, self.name)
         if channel is None:
             return {"success": False, "skipped": "no_bark_channel"}
+        doc_url = ""
+        if not result.raw_data.get("skipped"):
+            doc_url = await brief_doc.create_if_configured(
+                title=result.title,
+                content=result.notify_content or result.content,
+                subtitle=result.raw_data.get("subtitle", ""),
+            )
         config = channel.config or {}
+        extra = {"url": doc_url} if doc_url else {}
         return await bark.send(
             config.get("device_key", ""),
             result.title,
-            result.notify_content or result.content,
+            "飞书文档：%s" % doc_url if doc_url else (result.notify_content or result.content),
             server=(config.get("server_url") or "").strip() or bark.DEFAULT_SERVER,
             subtitle=result.raw_data.get("subtitle", ""),
             group="晨报",
+            **extra,
         )

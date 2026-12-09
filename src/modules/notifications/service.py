@@ -196,7 +196,11 @@ class NotificationService:
                         template_params={**agent_notification_params(self.db, [run])[run.id], **(event.template_params or {})},
                         error=run.error, occurred_at=utc(run.created_at), notify_attempted=run.notify_attempted, notify_sent=run.notify_sent)
         if event.subject_kind == 'announcement_digest':
-            return dict(kind='announcement_digest', day=event.template_params.get('day', ''), days=event.template_params.get('days', 1))
+            params = event.template_params or {}
+            data = dict(kind='announcement_digest', day=params.get('day', ''), days=params.get('days', 1))
+            if params.get('url'):
+                data['url'] = params['url']
+            return data
         hit = self.db.get(PriceAlertHit, int(event.subject_id))
         from src.modules.market.alert_delivery import serialize
         from src.platform.persistence.models import PriceAlertDelivery

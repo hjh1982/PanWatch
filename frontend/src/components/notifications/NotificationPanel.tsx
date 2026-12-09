@@ -88,6 +88,9 @@ export default function NotificationPanel({ monitor, onClose, onOpen }: Props) {
           </div>
           <p className="break-words text-[13px] font-medium">{notificationTitle(item, translate)}</p>
           <p className="mt-1 text-[12px] text-muted-foreground">{tr(`events.${item.template_key}`, item.template_params)}</p>
+          {typeof item.template_params.url === 'string' && item.template_params.url
+            ? <a href={item.template_params.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[12px] text-primary hover:underline">{tr('openDoc')}</a>
+            : null}
           {!item.available && <p className="mt-1 text-[12px] text-muted-foreground">{tr('sourceGone')}</p>}
           {group(item).length > 1 && <button className="mt-2 text-[11px] text-primary" onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(item.group_key)) next.delete(item.group_key); else next.add(item.group_key); return next })}>{tr(expanded.has(item.group_key) ? 'collapseFailures' : 'repeatedFailures', { count: group(item).length })}</button>}
           <div className="mt-3 flex flex-wrap gap-2">
