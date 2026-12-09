@@ -225,13 +225,20 @@ def test_three_sources_share_one_inbox(db):
 
 
 def test_announcement_digest_is_openable_and_not_toasted(db):
-    event = announcement_digest(db, day='2026-12-04', days=3, total=12, important=2, routine=10)
+    event = announcement_digest(db, day='2026-12-04', days=3, total=12, important=2, routine=10,
+                                url='https://feishu.cn/docx/doxcn1')
     db.commit()
     service = NotificationService(db)
     item = service.list(source='announcement')['items'][0]
     assert (item['event_type'], item['available'], item['toast_eligible']) == ('announcement_digest', True, False)
-    assert service.target(event.id) == {'kind': 'announcement_digest', 'day': '2026-12-04', 'days': 3}
+    assert item['template_params']['url'] == 'https://feishu.cn/docx/doxcn1'
+    assert service.target(event.id) == {'kind': 'announcement_digest', 'day': '2026-12-04', 'days': 3,
+                                        'url': 'https://feishu.cn/docx/doxcn1'}
     assert announcement_digest(db, day='2026-12-04', days=3, total=15, important=3, routine=12).id == event.id
+
+    plain = announcement_digest(db, day='2026-12-05', days=1, total=1, important=0, routine=1)
+    db.commit()
+    assert service.target(plain.id) == {'kind': 'announcement_digest', 'day': '2026-12-05', 'days': 1}
 
 
 def test_http_validation_and_authentication_surface(db):
