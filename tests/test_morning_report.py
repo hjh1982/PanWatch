@@ -7,9 +7,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from src.modules.automation import morning_page
 from src.modules.automation import morning_report as mr
 from src.modules.automation.base import AgentContext
+from src.platform.persistence.database import Base
 from src.platform.notifications import bark
+
+_REAL_CREATE_PAGE = morning_page.create_morning_page
 from src.platform.notifications import channels as notify_channels
 from src.platform.runtime.config import AppConfig, Settings
 
@@ -18,13 +22,13 @@ _REAL_BARK_SEND = bark.send
 
 
 @pytest.fixture(autouse=True)
-def _no_feishu_doc(monkeypatch):
-    """默认不建飞书文档，避免测试触达真实飞书配置/网络；需要时在用例内覆盖。"""
+def _no_report_page(monkeypatch):
+    """默认不建报告页，避免测试触达真实数据库；需要时在用例内覆盖。"""
 
-    async def _empty(**kwargs):
+    def _empty(**kwargs):
         return ""
 
-    monkeypatch.setattr(mr.brief_doc, "create_if_configured", _empty)
+    monkeypatch.setattr(mr.morning_page, "create_morning_page", _empty)
 
 
 def _context(**settings_overrides) -> AgentContext:
@@ -257,14 +261,13 @@ def test_brief_sections_bullets_become_topic_table():
         "维持均衡配置，关注煤炭与电解铝。",
         "以上内容由AI生成，仅供参考，不构成投资建议",
     ])
-    sections = mr.brief_doc.brief_sections(content)
+    sections = morning_page.brief_sections(content)
     assert [s["heading"] for s in sections] == ["一、隔夜全球市场", "五、今日关注与策略"]
     first = sections[0]
     assert "table" in first and "paragraphs" not in first
     rows = first["table"]["rows"]
-    assert [cell[0]["text_run"]["content"] for cell in rows[0]] == ["主题", "内容"]
-    assert [cell[0]["text_run"]["content"] for cell in rows[1]] == ["美股", "道指 +0.5%"]
-    assert [cell[0]["text_run"]["content"] for cell in rows[2]] == ["商品", "金油铜齐涨"]
+    assert rows[0] == [{"text": "美股"}, {"text": "道指 +0.5%"}]
+    assert rows[1] == [{"text": "商品"}, {"text": "金油铜齐涨"}]
     second = sections[1]
     assert "table" not in second
     assert second["paragraphs"] == ["维持均衡配置，关注煤炭与电解铝。"]
@@ -272,34 +275,35 @@ def test_brief_sections_bullets_become_topic_table():
 
 def test_brief_sections_default_topic_without_colon():
     """没有冒号的要点归入「要点」列。"""
-    sections = mr.brief_doc.brief_sections("**三、昨日A股复盘**\n· 上证指数 +0.10%")
-    row = sections[0]["table"]["rows"][1]
-    assert [cell[0]["text_run"]["content"] for cell in row] == ["要点", "上证指数 +0.10%"]
+    sections = morning_page.brief_sections("**三、昨日A股复盘**\n· 上证指数 +0.10%")
+    row = sections[0]["table"]["rows"][0]
+    assert row == [{"text": "要点"}, {"text": "上证指数 +0.10%"}]
 
 
-def test_doc_title_keeps_date_without_duplication():
+def test_report_title_keeps_date_without_duplication():
     """标题自带日期时不再追加 ISO 日期；缺日期时补上。"""
     today = datetime.date.today()
     md = today.strftime("%m月%d日")
     titled = "【A股晨报】%s 星期二" % md
-    assert mr.brief_doc._doc_title(titled) == "A股晨报 %s 星期二" % md
-    assert mr.brief_doc._doc_title("A股晨报") == "A股晨报 %s" % today.isoformat()
+    assert morning_page.report_title(titled) == "A股晨报 %s 星期二" % md
+    assert morning_page.report_title("A股晨报") == "A股晨报 %s" % today.isoformat()
 
 
-def test_send_notification_pushes_doc_link(monkeypatch):
-    """创建飞书文档成功时，Bark 正文给文档链接，并带上 url。"""
+def test_send_notification_pushes_report_link(monkeypatch):
+    """生成报告页成功时，Bark 正文给报告链接，并带上 url。"""
     sent = {}
 
     async def fake_send(key, title, body, **kwargs):
         sent.update(key=key, title=title, body=body, **kwargs)
         return {"success": True}
 
-    async def fake_doc(**kwargs):
+    def fake_page(**kwargs):
         assert kwargs["subtitle"] == "提要"
-        return "https://feishu.cn/docx/abc"
+        assert kwargs["content"] == "正文"
+        return "http://panwatch.local:8000/reports/abc"
 
     monkeypatch.setattr(mr.bark, "send", fake_send)
-    monkeypatch.setattr(mr.brief_doc, "create_if_configured", fake_doc)
+    monkeypatch.setattr(mr.morning_page, "create_morning_page", fake_page)
     monkeypatch.setattr(
         mr, "resolve_bark_channel",
         lambda name: SimpleNamespace(type="bark", config={"device_key": "k"}),
@@ -310,13 +314,13 @@ def test_send_notification_pushes_doc_link(monkeypatch):
     )
     out = asyncio.run(mr.MorningReportAgent().send_notification(_context(), result))
     assert out["success"] is True
-    assert sent["body"] == "飞书文档：https://feishu.cn/docx/abc"
-    assert sent["url"] == "https://feishu.cn/docx/abc"
+    assert sent["body"] == "查看报告：http://panwatch.local:8000/reports/abc"
+    assert sent["url"] == "http://panwatch.local:8000/reports/abc"
     assert sent["subtitle"] == "提要" and sent["group"] == "晨报"
 
 
-def test_send_notification_falls_back_to_text_without_doc(monkeypatch):
-    """飞书未配置或建文档失败时，仍按原文推送且不带链接。"""
+def test_send_notification_falls_back_to_text_without_report(monkeypatch):
+    """未配置公开地址或建报告页失败时，仍按原文推送且不带链接。"""
     sent = {}
 
     async def fake_send(key, title, body, **kwargs):
@@ -334,20 +338,68 @@ def test_send_notification_falls_back_to_text_without_doc(monkeypatch):
     assert "url" not in sent
 
 
-def test_send_notification_skipped_does_not_create_doc(monkeypatch):
-    """非交易日跳过时不建文档。"""
+def test_create_morning_page_renders_public_report(tmp_path, monkeypatch):
+    """配置了公开地址时保存报告页并返回绝对链接。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from src.platform.persistence.models import AppSettings, ReportPage
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'reports.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    db = sessions()
+    db.add(AppSettings(key="panwatch_base_url", value="http://panwatch.local:8000"))
+    db.commit()
+    monkeypatch.setattr(morning_page, "SessionLocal", sessions)
+    monkeypatch.setattr(morning_page, "create_morning_page", _REAL_CREATE_PAGE)
+
+    url = morning_page.create_morning_page(
+        title="【A股晨报】12月10日 星期三",
+        content="**一、隔夜全球市场**\n· 美股：道指 +0.5%",
+        subtitle="提要",
+    )
+    assert url.startswith("http://panwatch.local:8000/reports/")
+    page = db.query(ReportPage).one()
+    assert page.kind == "morning_report"
+    assert "道指 +0.5%" in page.html and "A股晨报速览" in page.html
+    db.close()
+    engine.dispose()
+
+
+def test_create_morning_page_skips_without_public_base(tmp_path, monkeypatch):
+    """未配置公开地址时不建报告页，由调用方回退纯文本。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from src.platform.persistence.models import ReportPage
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'reports.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    monkeypatch.setattr(morning_page, "SessionLocal", sessions)
+    monkeypatch.setattr(morning_page, "public_base_url", lambda db: "")
+    monkeypatch.setattr(morning_page, "create_morning_page", _REAL_CREATE_PAGE)
+
+    assert morning_page.create_morning_page(title="t", content="正文") == ""
+    db = sessions()
+    assert db.query(ReportPage).count() == 0
+    db.close()
+    engine.dispose()
+
+
+def test_send_notification_skipped_does_not_create_page(monkeypatch):
+    """非交易日跳过时不建报告页。"""
     created = False
 
-    async def fake_doc(**kwargs):
+    def fake_page(**kwargs):
         nonlocal created
         created = True
-        return "https://feishu.cn/docx/x"
+        return "http://panwatch.local:8000/reports/x"
 
     async def fake_send(key, title, body, **kwargs):
         return {"success": True}
 
     monkeypatch.setattr(mr.bark, "send", fake_send)
-    monkeypatch.setattr(mr.brief_doc, "create_if_configured", fake_doc)
+    monkeypatch.setattr(mr.morning_page, "create_morning_page", fake_page)
     monkeypatch.setattr(
         mr, "resolve_bark_channel",
         lambda name: SimpleNamespace(type="bark", config={"device_key": "k"}),

@@ -46,6 +46,7 @@ from src.modules.research.api import (
     recommendations,
 )
 from src.modules.strategy.api import factors
+from src.platform.reports import router as reports_api
 from src.web.response import ResponseWrapperMiddleware
 
 app = FastAPI(
@@ -67,6 +68,8 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 # 市场指数（公共数据，无需登录）
 app.include_router(market.router, prefix="/api/market", tags=["market"])
+# 公开报告页（公告摘要/晨报），凭随机 token 免登录访问
+app.include_router(reports_api.router, prefix="/reports", tags=["reports"])
 
 # 需要登录的路由
 protected = [Depends(get_current_user)]

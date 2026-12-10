@@ -175,9 +175,12 @@ class TestStorage:
         digest = service.build_digest(db, days=1)
         keys = [section["key"] for section in digest["sections"]]
         assert keys[0] == "holdings" and "watchlist" in keys and "important" in keys
+        holdings = digest["sections"][0]
+        assert holdings["title"] == "持仓股公告"
+        assert {row["art_code"] for row in holdings["items"]} == {"H1", "R1"}
         assert digest["routine"] == 1
         text = service.render_text(digest)
-        assert "持仓公告" in text and "浦发银行(600000)" in text
+        assert "持仓股公告" in text and "浦发银行(600000)" in text
 
     def test_push_digest_uses_enabled_default_channel(self, db, monkeypatch):
         """推送只走启用且默认的渠道，正文含摘要标题"""
@@ -214,16 +217,15 @@ class TestStorage:
         assert event.template_params["total"] >= 1
         assert event.subject_kind == "announcement_digest"
 
-    def test_push_digest_pushes_feishu_doc_url(self, db, monkeypatch):
-        """配置飞书应用后生成文档并推送链接，通知中心带上文档地址"""
-        from src.platform.persistence.models import AppSettings, NotificationEvent
+    def test_push_digest_pushes_report_page_url(self, db, monkeypatch):
+        """配置公开地址后生成报告页并推送链接，通知中心带上报告地址"""
+        from src.platform.persistence.models import AppSettings, NotificationEvent, ReportPage
 
         item = _item(db)
         item.notice_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
         service.upsert_items(db, [item])
         db.add(service.NotifyChannel(name="bark", type="bark", config={"device_key": "k"}, enabled=True, is_default=True))
-        db.add(AppSettings(key="feishu_app_id", value="cli_x"))
-        db.add(AppSettings(key="feishu_app_secret", value="secret"))
+        db.add(AppSettings(key="panwatch_base_url", value="http://panwatch.local:8000/"))
         db.commit()
 
         sent = {}
@@ -236,32 +238,32 @@ class TestStorage:
                 sent["title"], sent["content"] = title, content
                 return {"success": True}
 
-        async def fake_create(digest, *, config, proxy=""):
-            assert config.app_id == "cli_x" and config.app_secret == "secret"
-            return "https://feishu.cn/docx/doxcn1"
-
         monkeypatch.setattr(service, "NotifierManager", FakeManager)
         monkeypatch.setattr(service, "MainSessionLocal", sessionmaker(bind=db.get_bind()))
-        monkeypatch.setattr(service.feishu_doc, "create_digest_document", fake_create)
 
         result = asyncio.run(service.push_digest(db, days=1))
-        assert result["doc_url"] == "https://feishu.cn/docx/doxcn1"
-        assert "飞书文档：https://feishu.cn/docx/doxcn1" in sent["content"]
+        url = result["report_url"]
+        assert url.startswith("http://panwatch.local:8000/reports/")
+        assert "报告页面：%s" % url in sent["content"]
         assert "关于重大资产重组的进展公告" not in sent["content"]
 
         db.expire_all()
         event = db.query(NotificationEvent).filter_by(source="announcement").one()
-        assert event.template_params["url"] == "https://feishu.cn/docx/doxcn1"
+        assert event.template_params["url"] == url
+        token = url.rsplit("/", 1)[-1]
+        page = db.query(ReportPage).filter_by(token=token).one()
+        assert page.kind == "announcement_digest"
+        assert "关于重大资产重组的进展公告" in page.html
+        assert "<table>" in page.html and "公司" in page.html
 
-    def test_push_digest_falls_back_to_text_when_feishu_fails(self, db, monkeypatch):
-        from src.platform.persistence.models import AppSettings, NotificationEvent
+    def test_push_digest_falls_back_to_text_without_base_url(self, db, monkeypatch):
+        """未配置公开地址时报告链接无法在外部打开，回退全文推送"""
+        from src.platform.persistence.models import NotificationEvent, ReportPage
 
         item = _item(db)
         item.notice_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
         service.upsert_items(db, [item])
         db.add(service.NotifyChannel(name="bark", type="bark", config={"device_key": "k"}, enabled=True, is_default=True))
-        db.add(AppSettings(key="feishu_app_id", value="cli_x"))
-        db.add(AppSettings(key="feishu_app_secret", value="secret"))
         db.commit()
 
         sent = {}
@@ -274,20 +276,18 @@ class TestStorage:
                 sent["content"] = content
                 return {"success": True}
 
-        async def broken(digest, *, config, proxy=""):
-            raise service.feishu_doc.FeishuDocError("permission denied")
-
         monkeypatch.setattr(service, "NotifierManager", FakeManager)
         monkeypatch.setattr(service, "MainSessionLocal", sessionmaker(bind=db.get_bind()))
-        monkeypatch.setattr(service.feishu_doc, "create_digest_document", broken)
 
         result = asyncio.run(service.push_digest(db, days=1))
-        assert result["doc_url"] == "" and result["feishu_error"] == "permission denied"
+        assert result["report_url"] == ""
         assert "关于重大资产重组的进展公告" in sent["content"]
+        assert "报告页面：" not in sent["content"]
 
         db.expire_all()
         event = db.query(NotificationEvent).filter_by(source="announcement").one()
-        assert "url" not in event.template_params
+        assert event.template_params["url"].startswith("/reports/")
+        assert db.query(ReportPage).count() == 1
 
     def test_push_digest_without_channel(self, db, monkeypatch):
         monkeypatch.setattr(service, "MainSessionLocal", sessionmaker(bind=db.get_bind()))

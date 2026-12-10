@@ -47,7 +47,7 @@ export const configuration = {
   "viewReport": "查看报告",
   "viewHit": "查看命中",
   "viewAnnouncements": "查看公告",
-  "openDoc": "打开飞书文档",
+  "openDoc": "打开报告页面",
   "viewConversation": "查看会话",
   "report": "Agent 运行结果",
   "hit": "价格提醒命中",
@@ -339,7 +339,7 @@ export const configuration = {
         brief: { label: '盘前/盘后简报', description: 'AI 生成的每日简报' },
       },
     },
-    system: { title: '系统', description: '偏好与高级选项。修改后立即生效。', searchPlaceholder: '搜索设置项（描述 / key）', stockLinkXueqiu: '雪球', settingDescriptions: { http_proxy: 'HTTP 代理地址（配置后行情、新闻、AI 和通知统一走此代理）', ai_auto_enabled: '自动 AI 行为总开关（定时 Agent、首页策展、自动命名、自动压缩，默认开启）', notify_quiet_hours: '通知静默时间段（HH:MM-HH:MM，空为关闭）', notify_retry_attempts: '通知失败重试次数（不含首次）', notify_retry_backoff_seconds: '通知重试退避秒数（基数）', notify_dedupe_ttl_overrides: '通知幂等窗口覆盖（JSON，空为默认）', stock_link_platform: '股票链接平台（点击股票代码跳转的行情网站）', panwatch_base_url: 'PanWatch 公开访问地址（用于通知里的分析详情页链接，如 https://panwatch.example.com）', feishu_app_id: '飞书自建应用 App ID（与 App Secret 一起填写后，公告摘要会生成飞书云文档并推送链接）', feishu_app_secret: '飞书自建应用 App Secret（需开通 docx:document 权限并发布应用版本）', feishu_folder_token: '飞书云文档文件夹 token（可留空；留空时建在应用根目录，生成的文档为互联网公开可读）' } },
+    system: { title: '系统', description: '偏好与高级选项。修改后立即生效。', searchPlaceholder: '搜索设置项（描述 / key）', stockLinkXueqiu: '雪球', settingDescriptions: { http_proxy: 'HTTP 代理地址（配置后行情、新闻、AI 和通知统一走此代理）', ai_auto_enabled: '自动 AI 行为总开关（定时 Agent、首页策展、自动命名、自动压缩，默认开启）', notify_quiet_hours: '通知静默时间段（HH:MM-HH:MM，空为关闭）', notify_retry_attempts: '通知失败重试次数（不含首次）', notify_retry_backoff_seconds: '通知重试退避秒数（基数）', notify_dedupe_ttl_overrides: '通知幂等窗口覆盖（JSON，空为默认）', stock_link_platform: '股票链接平台（点击股票代码跳转的行情网站）', panwatch_base_url: 'PanWatch 公开访问地址（用于通知里的公告摘要/晨报报告页与分析详情页链接，如 http://192.168.1.10:8000）' } },
     pack: {
       importMode: '导入模式', merge: '合并更新（推荐）',
       chooseExport: '选择导出模块', chooseExportDescription: '配置包只包含勾选的模块，导入时还可以再次筛选。', sensitive: '含凭据',

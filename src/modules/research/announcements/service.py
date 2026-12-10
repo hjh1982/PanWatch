@@ -12,12 +12,12 @@ from typing import Any, Iterable, Sequence
 from sqlalchemy.orm import Session, defer
 
 from src.modules.notifications import sources as notification_sources
-from src.platform.notifications.notifier import NotifierManager, get_global_proxy
+from src.platform.notifications.notifier import NotifierManager
 from src.platform.persistence.database import SessionLocal as MainSessionLocal
 from src.platform.persistence.models import NotifyChannel, Position, Stock
 from src.web.datetime import as_utc
 
-from . import feishu_doc
+from . import page as report_page
 from .collector import AnnouncementItem, fetch_announcements, fetch_fulltext
 from .models import AnnouncementRecord
 from .storage import SessionLocal
@@ -288,15 +288,29 @@ def build_digest(db: Session, *, days: int = 1, limit_per_section: int = 8) -> d
     used: set[str] = set()
     sections: list[dict[str, Any]] = []
 
-    def add_section(key: str, title: str, items: Iterable[AnnouncementRecord], limit: int | None = None) -> None:
-        fresh = [record for record in items if not record.suppressed and record.art_code not in used]
+    def add_section(
+        key: str,
+        title: str,
+        items: Iterable[AnnouncementRecord],
+        limit: int | None = None,
+        include_suppressed: bool = False,
+    ) -> None:
+        fresh = [
+            record for record in items
+            if (include_suppressed or not record.suppressed) and record.art_code not in used
+        ]
         selected = fresh[: (limit or limit_per_section)]
         if not selected:
             return
         used.update(record.art_code for record in selected)
         sections.append({"key": key, "title": title, "items": [_digest_item(record) for record in selected]})
 
-    add_section("holdings", "持仓公告", [r for r in records if holdings.intersection(r.symbols or [])])
+    add_section(
+        "holdings",
+        "持仓股公告",
+        [r for r in records if holdings.intersection(r.symbols or [])],
+        include_suppressed=True,
+    )
     add_section("watchlist", "自选公告", [r for r in records if watch.intersection(r.symbols or [])])
     add_section("important", "重要公告", [r for r in records if int(r.importance or 0) >= 3])
     for category in MAIL_CATEGORIES:
@@ -336,8 +350,8 @@ def render_text(digest: dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
-async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
-    """飞书文档优先：配置了飞书应用就生成文档并推送链接，失败时回退全文。"""
+async def push_digest(db: Session, *, days: int = 1, base_url: str = "") -> dict[str, Any]:
+    """生成公开报告页并推送链接；拿不到公开地址时回退为全文。"""
     digest = build_digest(db, days=days)
     text = render_text(digest)
     day = str(digest.get("generated_at", ""))[:10]
@@ -345,8 +359,8 @@ async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
         digest.get("total", 0), digest.get("important", 0), digest.get("routine", 0),
     )
     main = MainSessionLocal()
-    doc_url = ""
-    feishu_error = ""
+    report_link = ""
+    public_base = ""
     try:
         channels = (
             main.query(NotifyChannel)
@@ -357,15 +371,9 @@ async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
             channels = main.query(NotifyChannel).filter(NotifyChannel.enabled.is_(True)).all()
         if not channels:
             return {"channels": 0, "result": {"success": False, "error": "没有可用的通知渠道"}}
-        feishu_config = feishu_doc.load_config(main)
-        if feishu_config:
-            try:
-                doc_url = await feishu_doc.create_digest_document(
-                    digest, config=feishu_config, proxy=get_global_proxy(),
-                )
-            except Exception as exc:
-                feishu_error = str(exc)
-                logger.warning("公告摘要飞书文档创建失败，回退为纯文本: %s", exc)
+        report_link, public_base = report_page.create_digest_page(
+            main, digest, request_base=base_url,
+        )
         manager = NotifierManager()
         for channel in channels:
             manager.add_channel(channel.type, channel.config or {})
@@ -376,17 +384,22 @@ async def push_digest(db: Session, *, days: int = 1) -> dict[str, Any]:
             total=int(digest.get("total", 0)),
             important=int(digest.get("important", 0)),
             routine=int(digest.get("routine", 0)),
-            url=doc_url,
+            url=report_link,
         )
         main.commit()
     finally:
         main.close()
-    content = "\n".join(["【公告摘要】%s" % day, summary, "飞书文档：%s" % doc_url]) if doc_url else text
+    if public_base:
+        content = "\n".join(["【公告摘要】%s" % day, summary, "报告页面：%s" % report_link])
+    else:
+        logger.warning("未配置 panwatch_base_url，公告摘要报告页无法在外部通知中打开，回退全文推送")
+        content = text
     result = await manager.notify_with_result("公告摘要 %s 天" % days, content)
-    payload = {"channels": len(channels), "result": result, "doc_url": doc_url}
-    if feishu_error:
-        payload["feishu_error"] = feishu_error
-    return payload
+    return {
+        "channels": len(channels),
+        "result": result,
+        "report_url": report_link if public_base else "",
+    }
 
 
 # ── AI 解读 ───────────────────────────────────────────────────────────

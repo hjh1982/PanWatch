@@ -2208,6 +2208,17 @@ def _m142_dividend_watch_expiry_year(conn: Connection) -> None:
     )
 
 
+def _m143_drop_feishu_settings(conn: Connection) -> None:
+    if not _has_table(conn, "app_settings"):
+        return
+    conn.execute(
+        text(
+            "DELETE FROM app_settings WHERE key IN "
+            "('feishu_app_id', 'feishu_app_secret', 'feishu_folder_token')"
+        )
+    )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(101, "agent_config_kind_and_visibility", _m101_agent_config_kind),
     Migration(102, "backfill_agent_kind_data", _m102_backfill_agent_kind),
@@ -2250,6 +2261,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(140, "announcement_records", _m140_announcement_records),
     Migration(141, "dividend_watch_items", _m141_dividend_watch_items),
     Migration(142, "dividend_watch_expiry_year", _m142_dividend_watch_expiry_year),
+    Migration(143, "drop_feishu_settings", _m143_drop_feishu_settings),
 )
 
 

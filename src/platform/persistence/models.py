@@ -1681,3 +1681,16 @@ class ThreeGorgesWaterPoint(Base):
     outflow_m3s = Column(Float)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class ReportPage(Base):
+    """对外公开的报告网页（公告摘要 / 每日晨报），凭随机 token 免登录访问。"""
+
+    __tablename__ = "report_pages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    token = Column(String(64), unique=True, nullable=False, index=True)
+    kind = Column(String(32), nullable=False)  # announcement_digest / morning_report
+    title = Column(String(200), nullable=False)
+    html = Column(Text, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())

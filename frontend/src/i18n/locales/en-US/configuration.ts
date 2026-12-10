@@ -50,7 +50,7 @@ export const configuration = {
   "viewReport": "View report",
   "viewHit": "View hit",
   "viewAnnouncements": "View announcements",
-  "openDoc": "Open Feishu doc",
+  "openDoc": "Open report page",
   "viewConversation": "View conversation",
   "report": "Agent run result",
   "hit": "Price alert hit",
@@ -342,7 +342,7 @@ export const configuration = {
         brief: { label: 'Pre/post-market brief', description: 'AI-generated daily brief' },
       },
     },
-    system: { title: 'System', description: 'Preferences and advanced options. Changes take effect immediately.', searchPlaceholder: 'Search settings (description / key)', stockLinkXueqiu: 'Xueqiu', settingDescriptions: { http_proxy: 'HTTP proxy used for quotes, news, AI, and notifications', ai_auto_enabled: 'Master switch for automatic AI behavior (scheduled agents, dashboard curation, auto titles, auto compression; on by default)', notify_quiet_hours: 'Notification quiet hours (HH:MM-HH:MM; empty to disable)', notify_retry_attempts: 'Notification retry attempts (excluding the first attempt)', notify_retry_backoff_seconds: 'Notification retry backoff base (seconds)', notify_dedupe_ttl_overrides: 'Notification deduplication window overrides (JSON; empty for defaults)', stock_link_platform: 'Quote website opened when clicking a stock symbol', panwatch_base_url: 'Public PanWatch URL used in notification detail links, e.g. https://panwatch.example.com', feishu_app_id: 'Feishu custom app ID (with the App Secret, announcement digests become Feishu docs with pushed links)', feishu_app_secret: 'Feishu custom app secret (requires the docx:document scope and a published app version)', feishu_folder_token: 'Feishu folder token (optional; empty creates docs in the app root, shared as public read-only links)' } },
+    system: { title: 'System', description: 'Preferences and advanced options. Changes take effect immediately.', searchPlaceholder: 'Search settings (description / key)', stockLinkXueqiu: 'Xueqiu', settingDescriptions: { http_proxy: 'HTTP proxy used for quotes, news, AI, and notifications', ai_auto_enabled: 'Master switch for automatic AI behavior (scheduled agents, dashboard curation, auto titles, auto compression; on by default)', notify_quiet_hours: 'Notification quiet hours (HH:MM-HH:MM; empty to disable)', notify_retry_attempts: 'Notification retry attempts (excluding the first attempt)', notify_retry_backoff_seconds: 'Notification retry backoff base (seconds)', notify_dedupe_ttl_overrides: 'Notification deduplication window overrides (JSON; empty for defaults)', stock_link_platform: 'Quote website opened when clicking a stock symbol', panwatch_base_url: 'Public PanWatch URL used in notification links to announcement/morning report pages and analysis details, e.g. http://192.168.1.10:8000' } },
     pack: {
       importMode: 'Import mode', merge: 'Merge updates (recommended)',
       chooseExport: 'Choose export modules', chooseExportDescription: 'Only selected modules are included. You can filter again during import.', sensitive: 'Contains credentials',

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -170,9 +170,13 @@ async def analyze_one(
 
 
 @router.post("/push")
-async def push_digest(req: PushRequest, db: Session = Depends(get_announcement_db)):
-    """把当前摘要推送到已启用的通知渠道（手动触发）。"""
-    result = await service.push_digest(db, days=req.days)
+async def push_digest(
+    req: PushRequest,
+    request: Request,
+    db: Session = Depends(get_announcement_db),
+):
+    """把当前摘要生成报告页并推送到已启用的通知渠道（手动触发）。"""
+    result = await service.push_digest(db, days=req.days, base_url=str(request.base_url))
     if not result["channels"]:
         raise HTTPException(status_code=400, detail="没有可用的通知渠道")
     return result
