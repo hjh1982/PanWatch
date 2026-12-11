@@ -312,10 +312,27 @@ def _calculate_boll(
     return upper, mid, lower, width
 
 
-def _detect_kline_pattern(klines: list[KlineData]) -> str | None:
-    """检测 K 线形态"""
+# 全部可识别的K线形态（展示顺序即匹配优先级），扫描服务用它校验请求的形态组合。
+KLINE_PATTERNS: tuple[str, ...] = (
+    "十字星",
+    "倒T字",
+    "T字线",
+    "锤子线(阳)",
+    "锤子线(阴)",
+    "倒锤子(阳)",
+    "射击之星",
+    "螺旋桨",
+    "看涨吞没",
+    "看跌吞没",
+    "大阳线",
+    "大阴线",
+)
+
+
+def _match_kline_patterns(klines: list[KlineData]) -> list[str]:
+    """返回当日命中的全部K线形态(按优先级排序,允许一根K线同时命中多个)。"""
     if len(klines) < 2:
-        return None
+        return []
 
     curr = klines[-1]
     prev = klines[-2]
@@ -326,32 +343,33 @@ def _detect_kline_pattern(klines: list[KlineData]) -> str | None:
     total_range = curr.high - curr.low
 
     if total_range == 0:
-        return None
+        return []
 
     body_ratio = body / total_range
+    matched: list[str] = []
 
     # 十字星：实体很小
     if body_ratio < 0.1:
         if upper_shadow > body * 2 and lower_shadow > body * 2:
-            return "十字星"
+            matched.append("十字星")
         elif upper_shadow > body * 3:
-            return "倒T字"
+            matched.append("倒T字")
         elif lower_shadow > body * 3:
-            return "T字线"
+            matched.append("T字线")
 
     # 锤子线：下影线很长，实体在上方
     if lower_shadow > body * 2 and upper_shadow < body * 0.5:
         if curr.close > curr.open:
-            return "锤子线(阳)"
+            matched.append("锤子线(阳)")
         else:
-            return "锤子线(阴)"
+            matched.append("锤子线(阴)")
 
     # 倒锤子：上影线很长
     if upper_shadow > body * 2 and lower_shadow < body * 0.5:
         if curr.close > curr.open:
-            return "倒锤子(阳)"
+            matched.append("倒锤子(阳)")
         else:
-            return "射击之星"
+            matched.append("射击之星")
 
     # 螺旋桨：小实体 + 上下影线均较长且大致对称，表示多空僵持
     if body_ratio <= 0.3:
@@ -362,27 +380,33 @@ def _detect_kline_pattern(klines: list[KlineData]) -> str | None:
         prev_atr = _calculate_atr(klines[:-1], period=14)
         wide_enough = prev_atr is None or total_range >= 1.2 * prev_atr
         if upper_ratio >= 0.2 and lower_ratio >= 0.2 and symmetric and wide_enough:
-            return "螺旋桨"
+            matched.append("螺旋桨")
 
     # 吞没形态
     prev_body = abs(prev.close - prev.open)
     if body > prev_body * 1.5:
         if prev.close < prev.open and curr.close > curr.open:  # 前阴后阳
             if curr.close > prev.open and curr.open < prev.close:
-                return "看涨吞没"
+                matched.append("看涨吞没")
         elif prev.close > prev.open and curr.close < curr.open:  # 前阳后阴
             if curr.open > prev.close and curr.close < prev.open:
-                return "看跌吞没"
+                matched.append("看跌吞没")
 
     # 大阳线/大阴线
     if body_ratio > 0.7:
         change_pct = (curr.close - curr.open) / curr.open * 100 if curr.open > 0 else 0
         if change_pct > 3:
-            return "大阳线"
+            matched.append("大阳线")
         elif change_pct < -3:
-            return "大阴线"
+            matched.append("大阴线")
 
-    return None
+    return matched
+
+
+def _detect_kline_pattern(klines: list[KlineData]) -> str | None:
+    """检测 K 线形态，返回优先级最高的一个（兼容旧调用方）。"""
+    matched = _match_kline_patterns(klines)
+    return matched[0] if matched else None
 
 
 def detect_spinning_tops(klines: list[KlineData]) -> list[bool]:

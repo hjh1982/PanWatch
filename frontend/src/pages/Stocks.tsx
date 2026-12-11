@@ -110,6 +110,7 @@ interface FullScanHit {
   date: string
   close: number
   change_pct: number | null
+  patterns: string[]
 }
 
 interface FullScanState {
@@ -118,10 +119,33 @@ interface FullScanState {
   total: number
   scanned: number
   hits: FullScanHit[]
+  patterns: string[]
+  pattern_counts: Record<string, number>
   errors: number
   started_at: string | null
   finished_at: string | null
   message: string
+}
+
+// 后端返回的形态标签固定为中文，这里负责展示顺序与本地化键名
+const KLINE_PATTERN_ORDER = [
+  '十字星', '倒T字', 'T字线', '锤子线(阳)', '锤子线(阴)', '倒锤子(阳)',
+  '射击之星', '螺旋桨', '看涨吞没', '看跌吞没', '大阳线', '大阴线',
+] as const
+
+const KLINE_PATTERN_I18N: Record<string, string> = {
+  '十字星': 'patternDoji',
+  '倒T字': 'patternInvertedT',
+  'T字线': 'patternTLine',
+  '锤子线(阳)': 'patternHammerBull',
+  '锤子线(阴)': 'patternHammerBear',
+  '倒锤子(阳)': 'patternInvertedHammerBull',
+  '射击之星': 'patternShootingStar',
+  '螺旋桨': 'patternSpinningTop',
+  '看涨吞没': 'patternBullishEngulfing',
+  '看跌吞没': 'patternBearishEngulfing',
+  '大阳线': 'patternBigBull',
+  '大阴线': 'patternBigBear',
 }
 
 
@@ -258,6 +282,10 @@ export default function StocksPage() {
   const { t } = useTranslation('configuration')
   const confirmAction = useConfirm()
   const stockT = t as unknown as (key: string, options?: Record<string, unknown>) => string
+  const patternLabel = (pattern: string) => {
+    const key = KLINE_PATTERN_I18N[pattern]
+    return key ? stockT(`stocksPage.messages.${key}`) : pattern
+  }
   const agentName = (name: string, fallback?: string) => localizeAgentName(name, fallback, stockT)
   const [stocks, setStocks] = useState<Stock[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -284,9 +312,11 @@ export default function StocksPage() {
   // Keyed by `${market}:${symbol}` to avoid cross-market symbol collisions
   const [klineSummaries, setKlineSummaries] = useState<Record<string, KlineSummary>>({})
 
-  // 全A螺旋桨扫描（后台任务，页面轮询进度）
+  // 全A形态扫描（后台任务，页面轮询进度）；scanPatterns 为本次要扫描的形态组合
   const [fullScan, setFullScan] = useState<FullScanState | null>(null)
   const [fullScanStarting, setFullScanStarting] = useState(false)
+  const [scanPatterns, setScanPatterns] = useState<string[]>(['螺旋桨'])
+  const [patternFilter, setPatternFilter] = useState<string | null>(null)
 
   // Auto-refresh (持久化到 localStorage)
   const [autoRefresh, setAutoRefresh] = useLocalStorage('panwatch_stocks_autoRefresh', false)
@@ -851,7 +881,11 @@ export default function StocksPage() {
   useEffect(() => {
     let alive = true
     fetchAPI<FullScanState>('/klines/spinning-top-scan/status')
-      .then(state => { if (alive) setFullScan(state) })
+      .then(state => {
+        if (!alive) return
+        setFullScan(state)
+        if (state.patterns?.length) setScanPatterns(state.patterns)
+      })
       .catch(() => {})
     return () => { alive = false }
   }, [])
@@ -870,15 +904,26 @@ export default function StocksPage() {
   }, [fullScan])
 
   const startFullScan = useCallback(async () => {
+    if (scanPatterns.length === 0) return
     setFullScanStarting(true)
     try {
-      const state = await fetchAPI<FullScanState>('/klines/spinning-top-scan/start', { method: 'POST' })
+      const state = await fetchAPI<FullScanState>('/klines/spinning-top-scan/start', {
+        method: 'POST',
+        body: JSON.stringify({ patterns: scanPatterns }),
+      })
       setFullScan(state)
+      setPatternFilter(null)
     } catch (e) {
       console.error('全A扫描启动失败:', e)
     } finally {
       setFullScanStarting(false)
     }
+  }, [scanPatterns])
+
+  const toggleScanPattern = useCallback((pattern: string) => {
+    setScanPatterns(current => (
+      current.includes(pattern) ? current.filter(item => item !== pattern) : [...current, pattern]
+    ))
   }, [])
 
   // Open news dialog - pass stock name for more stable search
@@ -1587,10 +1632,13 @@ export default function StocksPage() {
     return hits
   }, [stocks, portfolio, klineSummaries])
 
-  const sortedFullScanHits = useMemo(() => {
+  const filteredFullScanHits = useMemo(() => {
     if (!fullScan) return []
-    return [...fullScan.hits].sort((a, b) => (b.change_pct ?? -999) - (a.change_pct ?? -999))
-  }, [fullScan])
+    const source = patternFilter
+      ? fullScan.hits.filter(hit => hit.patterns?.includes(patternFilter))
+      : fullScan.hits
+    return [...source].sort((a, b) => (b.change_pct ?? -999) - (a.change_pct ?? -999))
+  }, [fullScan, patternFilter])
 
   const unpricedAccountIds = new Set(
     (portfolio?.accounts || []).filter(account => account.positions.some(position => position.current_price == null)).map(account => account.id),
@@ -1995,13 +2043,35 @@ export default function StocksPage() {
           <button
             type="button"
             onClick={startFullScan}
-            disabled={fullScan?.status === 'running' || fullScanStarting}
+            disabled={scanPatterns.length === 0 || fullScan?.status === 'running' || fullScanStarting}
             title={stockT('stocksPage.messages.spinningTopScanHint')}
             className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border/60 bg-accent/40 px-2.5 py-1 text-[11px] text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${fullScan?.status === 'running' ? 'animate-spin' : ''}`} />
             {fullScan?.status === 'running' ? stockT('stocksPage.messages.spinningTopScanning') : stockT('stocksPage.messages.spinningTopScanAll')}
           </button>
+        </div>
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">{stockT('stocksPage.messages.scanPatternsLabel')}</span>
+          {KLINE_PATTERN_ORDER.map(pattern => {
+            const selected = scanPatterns.includes(pattern)
+            const locked = fullScan?.status === 'running'
+            return (
+              <button
+                key={pattern}
+                type="button"
+                onClick={() => toggleScanPattern(pattern)}
+                disabled={locked}
+                className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                  selected
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-700'
+                    : 'border-border/60 bg-accent/30 text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {patternLabel(pattern)}
+              </button>
+            )
+          })}
         </div>
         {spinningTopHits.length > 0 && (
           <div className="flex flex-wrap gap-2">
@@ -2051,9 +2121,36 @@ export default function StocksPage() {
                 />
               </div>
             )}
-            {sortedFullScanHits.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPatternFilter(null)}
+                className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                  patternFilter === null
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-700'
+                    : 'border-border/60 bg-accent/30 text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {stockT('stocksPage.messages.scanFilterAll')} <span className="font-mono">{fullScan.hits.length}</span>
+              </button>
+              {KLINE_PATTERN_ORDER.filter(pattern => (fullScan.pattern_counts?.[pattern] ?? 0) > 0).map(pattern => (
+                <button
+                  key={pattern}
+                  type="button"
+                  onClick={() => setPatternFilter(current => (current === pattern ? null : pattern))}
+                  className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors ${
+                    patternFilter === pattern
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-700'
+                      : 'border-border/60 bg-accent/30 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {patternLabel(pattern)} <span className="font-mono">{fullScan.pattern_counts[pattern]}</span>
+                </button>
+              ))}
+            </div>
+            {filteredFullScanHits.length > 0 && (
               <div className="mt-2 flex max-h-[320px] flex-wrap gap-2 overflow-y-auto scrollbar">
-                {sortedFullScanHits.map(hit => (
+                {filteredFullScanHits.map(hit => (
                   <button
                     key={hit.symbol}
                     type="button"
@@ -2062,6 +2159,11 @@ export default function StocksPage() {
                   >
                     <span className="font-mono font-semibold text-foreground">{hit.symbol}</span>
                     <span className="text-muted-foreground">{hit.name}</span>
+                    {hit.patterns?.map(pattern => (
+                      <span key={pattern} className="rounded bg-amber-500/10 px-1 text-[9px] text-amber-600">
+                        {patternLabel(pattern)}
+                      </span>
+                    ))}
                     {hit.change_pct != null && (
                       <span className={marketSignTextClass(hit.change_pct)}>
                         {hit.change_pct > 0 ? '+' : ''}{hit.change_pct.toFixed(2)}%

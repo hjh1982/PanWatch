@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.modules.market import spinning_top_scan_service as svc
 from src.modules.market.api import klines as klines_api
-from src.platform.marketdata.collectors.kline_collector import KlineData
+from src.platform.marketdata.collectors.kline_collector import KLINE_PATTERNS, KlineData
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +23,14 @@ def _reset_state(monkeypatch):
 def _flat_bars(count: int) -> list[KlineData]:
     return [
         KlineData(date=f"2026-01-{i % 28 + 1:02d}", open=100.0, close=100.0, high=100.5, low=99.5, volume=1e6)
+        for i in range(count)
+    ]
+
+
+def _neutral_bars(count: int) -> list[KlineData]:
+    """实体占比约 0.68、无长影线，任何形态都不命中的普通K线。"""
+    return [
+        KlineData(date=f"2026-01-{i % 28 + 1:02d}", open=100.0, close=101.5, high=102.0, low=99.8, volume=1e6)
         for i in range(count)
     ]
 
@@ -59,15 +67,39 @@ def test_evaluate_symbol_detects_spinning_top(monkeypatch):
     assert hit["symbol"] == "600900"
     assert hit["close"] == 100.45
     assert hit["change_pct"] == 0.45
+    assert hit["patterns"] == ["螺旋桨"]
 
 
-def test_evaluate_symbol_misses_large_body(monkeypatch):
-    bars = _flat_bars(30)
-    bars[-1] = KlineData(date="2026-02-01", open=100.0, close=104.0, high=104.2, low=99.8, volume=2e6)
+def test_evaluate_symbol_collects_multiple_patterns(monkeypatch):
+    """同一根K线同时命中多个形态时全部返回。"""
+    bars = _neutral_bars(29)
+    bars.append(KlineData(date="2026-01-15", open=100.0, close=98.0, high=100.5, low=97.5, volume=1e6))
+    bars.append(KlineData(date="2026-02-01", open=97.8, close=103.0, high=103.2, low=97.6, volume=2e6))
+    monkeypatch.setattr(svc, "_fetch_scan_klines", lambda symbol: bars)
+    outcome, hit = svc._evaluate_symbol("600900")
+    assert outcome == "hit"
+    assert hit is not None
+    assert hit["patterns"] == ["看涨吞没", "大阳线"]
+
+
+def test_evaluate_symbol_misses_neutral_body(monkeypatch):
+    bars = _neutral_bars(30)
     monkeypatch.setattr(svc, "_fetch_scan_klines", lambda symbol: bars)
     outcome, hit = svc._evaluate_symbol("600900")
     assert outcome == "miss"
     assert hit is None
+
+
+def test_evaluate_symbol_filters_by_selected_patterns(monkeypatch):
+    """只统计本次选中的形态组合：未选中的形态视为未命中。"""
+    monkeypatch.setattr(svc, "_fetch_scan_klines", lambda symbol: _spinning_top_bars())
+    outcome, hit = svc._evaluate_symbol("600900", {"看涨吞没"})
+    assert outcome == "miss"
+    assert hit is None
+
+    outcome, hit = svc._evaluate_symbol("600900", {"螺旋桨", "看涨吞没"})
+    assert outcome == "hit"
+    assert hit["patterns"] == ["螺旋桨"]
 
 
 def test_evaluate_symbol_errors_on_short_history(monkeypatch):
@@ -85,13 +117,14 @@ def test_start_scan_collects_hits_in_background(monkeypatch):
     monkeypatch.setattr(svc, "build_scan_universe", lambda: universe)
 
     def fake_fetch(symbol: str) -> list[KlineData]:
-        return _spinning_top_bars() if symbol == "600900" else _flat_bars(30)
+        return _spinning_top_bars() if symbol == "600900" else _neutral_bars(30)
 
     monkeypatch.setattr(svc, "_fetch_scan_klines", fake_fetch)
 
     started = svc.start_scan()
     assert started["status"] == "running"
     assert started["total"] == 2
+    assert set(started["patterns"]) == set(KLINE_PATTERNS)
 
     deadline = time.time() + 5
     state = started
@@ -102,6 +135,35 @@ def test_start_scan_collects_hits_in_background(monkeypatch):
     assert state["status"] == "done"
     assert state["scanned"] == 2
     assert [hit["name"] for hit in state["hits"]] == ["长江电力"]
+    assert state["pattern_counts"] == {"螺旋桨": 1}
+
+
+def test_start_scan_uses_selected_patterns(monkeypatch):
+    """按选中形态组合扫描：未选中的形态不产生命中。"""
+    universe = [{"symbol": "600900", "name": "长江电力"}]
+    monkeypatch.setattr(svc, "build_scan_universe", lambda: universe)
+    monkeypatch.setattr(svc, "_fetch_scan_klines", lambda symbol: _spinning_top_bars())
+
+    started = svc.start_scan(patterns=["十字星"])
+    assert started["patterns"] == ["十字星"]
+
+    deadline = time.time() + 5
+    state = started
+    while state["status"] == "running" and time.time() < deadline:
+        time.sleep(0.05)
+        state = svc.get_state()
+
+    assert state["status"] == "done"
+    assert state["hits"] == []
+    assert state["pattern_counts"] == {}
+
+
+def test_start_scan_rejects_invalid_pattern_selection(monkeypatch):
+    monkeypatch.setattr(svc, "build_scan_universe", lambda: [{"symbol": "600900", "name": "长江电力"}])
+    with pytest.raises(ValueError):
+        svc.start_scan(patterns=["不存在的形态"])
+    with pytest.raises(ValueError):
+        svc.start_scan(patterns=[])
 
 
 def test_scan_trips_breaker_when_source_dead(monkeypatch):
@@ -202,9 +264,12 @@ def test_scan_endpoints_route_through_service(monkeypatch):
         body = resp.json()
         return body.get("data", body) if isinstance(body, dict) else body
 
-    started = unwrap(client.post("/api/klines/spinning-top-scan/start"))
+    started = unwrap(client.post(
+        "/api/klines/spinning-top-scan/start", json={"patterns": ["螺旋桨"]}
+    ))
     assert started["status"] == "running"
     assert started["total"] == 1
+    assert started["patterns"] == ["螺旋桨"]
 
     deadline = time.time() + 5
     state = started
@@ -214,3 +279,14 @@ def test_scan_endpoints_route_through_service(monkeypatch):
 
     assert state["status"] == "done"
     assert state["hits"][0]["symbol"] == "600900"
+    assert state["hits"][0]["patterns"] == ["螺旋桨"]
+    assert state["pattern_counts"] == {"螺旋桨": 1}
+
+
+def test_scan_endpoint_rejects_unknown_pattern():
+    app = FastAPI()
+    app.include_router(klines_api.router, prefix="/api/klines")
+    client = TestClient(app)
+
+    resp = client.post("/api/klines/spinning-top-scan/start", json={"patterns": ["不存在"]})
+    assert resp.status_code == 400

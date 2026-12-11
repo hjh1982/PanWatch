@@ -12,6 +12,7 @@ from src.platform.marketdata.collectors.kline_collector import (
     KlineCollector,
     KlineData,
     _detect_kline_pattern,
+    _match_kline_patterns,
     detect_spinning_tops,
 )
 
@@ -49,6 +50,23 @@ def test_doji_still_takes_precedence() -> None:
     """实体极小的十字星不应被螺旋桨覆盖。"""
     klines = _history(2.0) + [_mk(10, 11.5, 8.5, 10.05, day=20)]
     assert _detect_kline_pattern(klines) == "十字星"
+
+
+def test_match_kline_patterns_allows_doji_spinning_top_overlap() -> None:
+    """多标签匹配：对称长影的十字星同时也是螺旋桨，单标签接口仍取第一个。"""
+    klines = _history(2.0) + [_mk(10, 11.5, 8.5, 10.05, day=20)]
+    matched = _match_kline_patterns(klines)
+    assert matched == ["十字星", "螺旋桨"]
+    assert _detect_kline_pattern(klines) == matched[0]
+
+
+def test_match_kline_patterns_returns_engulfing_and_big_candle() -> None:
+    """同一根K线同时命中看涨吞没与大阳线，按优先级顺序返回。"""
+    klines = _history(2.0) + [
+        _mk(10.0, 10.5, 8.9, 9.0, day=19),
+        _mk(8.95, 11.0, 8.9, 10.8, day=20),
+    ]
+    assert _match_kline_patterns(klines) == ["看涨吞没", "大阳线"]
 
 
 def test_large_body_not_spinning_top() -> None:

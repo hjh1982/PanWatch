@@ -1,6 +1,7 @@
-"""全A股螺旋桨形态扫描：后台线程遍历沪深京A股，检测最新日K是否命中螺旋桨。
+"""全A股K线形态扫描：后台线程遍历沪深京A股，取最新日K判定命中的K线形态。
 
 进程内单任务：同一时间只跑一个扫描，状态保存在内存里供前端轮询。
+单次扫描输出全部形态标签（一根K线可命中多个），前端按形态筛选和计数。
 为避免把数千只股票的长历史塞进 KlineCollector 的大缓存，这里直接走
 marketdata 引擎取最近 60 根日K（单只约数 KB）。
 
@@ -17,8 +18,9 @@ import uuid
 from datetime import datetime, timezone
 
 from src.platform.marketdata.collectors.kline_collector import (
+    KLINE_PATTERNS,
     KlineData,
-    _detect_kline_pattern,
+    _match_kline_patterns,
     get_market_data,
 )
 from src.platform.marketdata.collectors.market_http import fetch_source
@@ -55,7 +57,7 @@ def build_scan_universe() -> list[dict]:
     try:
         stocks = get_stock_list()
     except Exception as exc:
-        logger.warning(f"[螺旋桨扫描] 获取股票清单失败: {exc}")
+        logger.warning(f"[形态扫描] 获取股票清单失败: {exc}")
         return []
     out: list[dict] = []
     seen: set[str] = set()
@@ -80,11 +82,28 @@ def _fetch_scan_klines(symbol: str) -> list[KlineData]:
     ]
 
 
-def _evaluate_from_klines(symbol: str, klines: list[KlineData]) -> tuple[str, dict | None]:
-    """返回 ('hit'|'miss'|'error', 命中项)。"""
+def _normalize_patterns(patterns: list[str] | None) -> list[str]:
+    """校验并去重扫描形态；None 表示全部，空列表视为调用错误。"""
+    if patterns is None:
+        return list(KLINE_PATTERNS)
+    if not patterns:
+        raise ValueError("请至少选择一种K线形态")
+    unknown = [p for p in patterns if p not in KLINE_PATTERNS]
+    if unknown:
+        raise ValueError(f"不支持的K线形态: {', '.join(unknown)}")
+    return list(dict.fromkeys(patterns))
+
+
+def _evaluate_from_klines(
+    symbol: str, klines: list[KlineData], selected: set[str] | None = None
+) -> tuple[str, dict | None]:
+    """返回 ('hit'|'miss'|'error', 命中项)。只保留本次选中的形态标签。"""
     if len(klines) < _MIN_BARS:
         return "error", None
-    if _detect_kline_pattern(klines) != "螺旋桨":
+    patterns = _match_kline_patterns(klines)
+    if selected is not None:
+        patterns = [p for p in patterns if p in selected]
+    if not patterns:
         return "miss", None
     last = klines[-1]
     prev = klines[-2] if len(klines) >= 2 else None
@@ -97,16 +116,21 @@ def _evaluate_from_klines(symbol: str, klines: list[KlineData]) -> tuple[str, di
         "date": last.date,
         "close": round(last.close, 2),
         "change_pct": change_pct,
+        "patterns": patterns,
     }
 
 
-def _evaluate_symbol(symbol: str) -> tuple[str, dict | None]:
-    return _evaluate_from_klines(symbol, _fetch_scan_klines(symbol))
+def _evaluate_symbol(
+    symbol: str, selected: set[str] | None = None
+) -> tuple[str, dict | None]:
+    return _evaluate_from_klines(symbol, _fetch_scan_klines(symbol), selected)
 
 
 def _snapshot_locked() -> dict:
     state = dict(_STATE or {})
     state["hits"] = list(state.get("hits") or [])
+    state["patterns"] = list(state.get("patterns") or [])
+    state["pattern_counts"] = dict(state.get("pattern_counts") or {})
     return state
 
 
@@ -119,6 +143,8 @@ def get_state() -> dict:
                 "total": 0,
                 "scanned": 0,
                 "hits": [],
+                "patterns": [],
+                "pattern_counts": {},
                 "errors": 0,
                 "started_at": None,
                 "finished_at": None,
@@ -145,6 +171,9 @@ def _record_result(symbol: str, name: str, outcome: str, hit: dict | None, stop:
         if outcome == "hit" and hit:
             hit = {**hit, "name": name}
             _STATE["hits"].append(hit)
+            counts = _STATE.setdefault("pattern_counts", {})
+            for pattern in hit.get("patterns") or []:
+                counts[pattern] = counts.get(pattern, 0) + 1
         elif outcome == "error":
             _STATE["errors"] += 1
             _CONSECUTIVE_ERRORS += 1
@@ -155,17 +184,19 @@ def _record_result(symbol: str, name: str, outcome: str, hit: dict | None, stop:
                 stop.set()
 
 
-def _fetch_with_retry(symbol: str, stop: threading.Event) -> tuple[str, dict | None]:
+def _fetch_with_retry(
+    symbol: str, stop: threading.Event, selected: set[str] | None
+) -> tuple[str, dict | None]:
     """只有"没取到任何K线"(网络/空响应)才重试;新股历史不足属于正常结论,不重试。"""
     for attempt in range(max(1, _ERROR_RETRIES)):
         try:
             with fetch_source("spinning_scan"):
                 klines = _fetch_scan_klines(symbol)
         except Exception as exc:
-            logger.debug(f"[螺旋桨扫描] {symbol} 失败: {exc}")
+            logger.debug(f"[形态扫描] {symbol} 失败: {exc}")
             klines = []
         if klines or stop.is_set():
-            return _evaluate_from_klines(symbol, klines)
+            return _evaluate_from_klines(symbol, klines, selected)
         if attempt < _ERROR_RETRIES - 1:
             wait = _ERROR_RETRY_WAIT * (attempt + 1)
             _set_message(f"数据源异常，{int(wait)} 秒后重试")
@@ -174,7 +205,7 @@ def _fetch_with_retry(symbol: str, stop: threading.Event) -> tuple[str, dict | N
     return "error", None
 
 
-def _run_scan(scan_id: str, universe: list[dict]) -> None:
+def _run_scan(scan_id: str, universe: list[dict], selected: set[str] | None) -> None:
     global _STATE
     stop = threading.Event()
     try:
@@ -185,7 +216,7 @@ def _run_scan(scan_id: str, universe: list[dict]) -> None:
                 _set_message(f"防限流暂停 {int(_PAUSE_SECONDS)} 秒")
                 stop.wait(_PAUSE_SECONDS)
                 _set_message("")
-            outcome, hit = _fetch_with_retry(str(item["symbol"]), stop)
+            outcome, hit = _fetch_with_retry(str(item["symbol"]), stop, selected)
             _record_result(str(item["symbol"]), item["name"], outcome, hit, stop)
     finally:
         with _LOCK:
@@ -195,9 +226,12 @@ def _run_scan(scan_id: str, universe: list[dict]) -> None:
                 _STATE["finished_at"] = _now_iso()
 
 
-def start_scan() -> dict:
-    """启动扫描；已有扫描在跑时直接返回当前进度。"""
+def start_scan(patterns: list[str] | None = None) -> dict:
+    """按选定形态组合启动扫描；已有扫描在跑时直接返回当前进度。None 表示全部形态。"""
     global _STATE, _CONSECUTIVE_ERRORS
+    selected_list = _normalize_patterns(patterns)
+    selected = set(selected_list)
+
     with _LOCK:
         if _STATE is not None and _STATE["status"] == "running":
             return _snapshot_locked()
@@ -217,6 +251,8 @@ def start_scan() -> dict:
             "total": len(universe),
             "scanned": 0,
             "hits": [],
+            "patterns": selected_list,
+            "pattern_counts": {},
             "errors": 0,
             "started_at": _now_iso(),
             "finished_at": None,
@@ -225,8 +261,10 @@ def start_scan() -> dict:
         snapshot = _snapshot_locked()
 
     thread = threading.Thread(
-        target=_run_scan, args=(scan_id, universe), daemon=True, name=f"spinning-scan-{scan_id}"
+        target=_run_scan, args=(scan_id, universe, selected), daemon=True, name=f"spinning-scan-{scan_id}"
     )
     thread.start()
-    logger.info(f"[螺旋桨扫描] 启动 {scan_id}，标的 {len(universe)} 只")
+    logger.info(
+        f"[形态扫描] 启动 {scan_id}，标的 {len(universe)} 只，形态 {len(selected_list)} 种"
+    )
     return snapshot

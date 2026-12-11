@@ -99,6 +99,8 @@ const API_ERROR_TEXT_EN: Record<string, string> = {
   price_alert_invalid: 'The price-alert settings are invalid.',
   price_alert_not_found: 'The price alert could not be found.',
   price_alert_stock_not_found: 'The selected stock could not be found.',
+  scan_pattern_invalid: 'Select at least one supported candlestick pattern.',
+  scan_unavailable: 'The scan could not be started. The stock list may be empty.',
   quote_not_found: 'No quote is available for this stock.',
   stock_agent_not_bound: 'This stock is not bound to the selected Agent.',
   stock_agent_unbound_not_allowed: 'Allow an unbound Agent run before running it for a stock that is not in the watchlist.',

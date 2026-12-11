@@ -32,6 +32,12 @@ class KlineSummaryBatchRequest(BaseModel):
     items: list[KlineSummaryItem]
 
 
+class ScanStartRequest(BaseModel):
+    patterns: list[str] | None = Field(
+        default=None, description="要扫描的K线形态组合；缺省扫描全部"
+    )
+
+
 def _parse_market(market: str) -> MarketCode:
     try:
         return MarketCode(market)
@@ -105,17 +111,19 @@ def _aggregate_klines(klines, interval: str) -> list:
 
 
 @router.post("/spinning-top-scan/start")
-def start_spinning_top_scan():
-    """启动全A螺旋桨扫描（后台线程）；已在跑时返回当前进度。"""
+def start_spinning_top_scan(payload: ScanStartRequest | None = None):
+    """按选定形态组合启动全A扫描（后台线程）；已在跑时返回当前进度。"""
     try:
-        return spinning_top_scan_service.start_scan()
+        return spinning_top_scan_service.start_scan(payload.patterns if payload else None)
+    except ValueError as exc:
+        raise api_error(400, "scan_pattern_invalid", str(exc))
     except RuntimeError as exc:
         raise api_error(400, "scan_unavailable", str(exc))
 
 
 @router.get("/spinning-top-scan/status")
 def spinning_top_scan_status():
-    """查询全A螺旋桨扫描进度与命中列表。"""
+    """查询全A形态扫描进度、命中列表与分形态计数。"""
     return spinning_top_scan_service.get_state()
 
 
