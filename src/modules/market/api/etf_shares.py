@@ -24,6 +24,7 @@ from src.modules.market import (
     hydropower_service,
     margin_service,
     scfi_service,
+    sector_dividend_yield_service,
     three_gorges_service,
     us_compare_service,
     us_m2_gold_service,
@@ -92,6 +93,10 @@ def _load_curve(
         )
     if group == dividend_yield_service.DIVIDEND_YIELD_GROUP_ID:
         return dividend_yield_service.get_curve_payload(
+            group, days, force=force
+        )
+    if group == sector_dividend_yield_service.SECTOR_DIVIDEND_YIELD_GROUP_ID:
+        return sector_dividend_yield_service.get_curve_payload(
             group, days, force=force
         )
     if group == dividend_watch_service.DIVIDEND_WATCH_GROUP_ID:

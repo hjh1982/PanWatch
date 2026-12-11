@@ -131,7 +131,14 @@ def parse_bond_rows(payload: Any) -> dict[str, float]:
     return rows
 
 
-def _fetch_sw_index(index_type: str, code: str, start: str, end: str) -> dict[str, float]:
+def _fetch_sw_index(
+    index_type: str,
+    code: str,
+    start: str,
+    end: str,
+    *,
+    min_interval_s: float = 0.0,
+) -> dict[str, float]:
     payload = market_get(
         _SW_URL,
         host_key="www.swsresearch.com",
@@ -145,6 +152,7 @@ def _fetch_sw_index(index_type: str, code: str, start: str, end: str) -> dict[st
             "swindexcode": code,
         },
         headers=_SW_HEADERS,
+        min_interval_s=min_interval_s,
         parse="json",
         timeout=30.0,
         total_timeout=60.0,

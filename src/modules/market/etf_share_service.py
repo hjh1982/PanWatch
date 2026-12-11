@@ -229,6 +229,12 @@ GROUPS: tuple[GroupDef, ...] = (
         accent="#ca8a04",
     ),
     GroupDef(
+        id="sectorDividendYield",
+        label="行业股息率",
+        category="market",
+        accent="#b45309",
+    ),
+    GroupDef(
         id="dividendWatch",
         label="股息率监控",
         category="market",

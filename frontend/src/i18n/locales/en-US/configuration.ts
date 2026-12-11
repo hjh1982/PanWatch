@@ -646,6 +646,7 @@ export const configuration = {
       autoSales: 'China passenger car sales',
       usM2Gold: 'U.S. M2 vs gold',
       dividendYield: 'A-share dividend yield',
+      sectorDividendYield: 'Sector dividend yield',
       dividendWatch: 'Dividend yield monitor',
       usCompare: 'U.S. returns comparison',
       aluminum: 'Aluminum & alumina',
@@ -1130,6 +1131,38 @@ export const configuration = {
       noSourceData: 'No data',
       caveat:
         'Scope: dividend yields are the dp field in SWS Research index analysis, the aggregate dividend yield of the SWS All A-share and large/mid/small-cap style indices (based on total shares of constituents), in %. The 10-year China government bond yield comes from Eastmoney’s China-U.S. Treasury yield series, in %, with the latest published value carried forward on non-trading days. Spread = all A-share dividend yield − 10-year CGB yield, in percentage points (pp). SWS methodology can differ from the total-share/calculation-share measures on the CSI website; index rebalancing and dividend implementation can cause daily jumps.',
+    },
+    sectorDividendYield: {
+      title: 'Sector dividend yield',
+      badge: 'SWS Research · Daily',
+      subtitle:
+        'Dividend yield trends of the 31 SWS level-1 industries (5 years)',
+      loading: 'Loading sector dividend yield data…',
+      noData:
+        'The data source returned no sector dividend yield data. Refresh and try again.',
+      updatedCount: ' ({{count}} trading days)',
+      units: { percent: '%', pp: 'pp' },
+      stats: {
+        thirtyDay: 'vs 30 days ago',
+      },
+      charts: {
+        daily: 'Daily',
+        title: 'SWS level-1 industry dividend yield trend',
+        hint:
+          'SWS aggregate method; the top 6 industries by latest yield are shown by default. Click an industry below to add or remove its line',
+        yUnit: '%',
+        empty: 'No sector dividend yield data',
+        emptySelection: 'Select at least one industry',
+      },
+      rankingTitle: 'Latest industry dividend yields',
+      rankingHint:
+        'Click an industry to add or remove its line; sorted by latest yield',
+      sourcesTitle: 'Sources',
+      since: 'From {{date}}',
+      latest: 'Latest {{date}}',
+      noSourceData: 'No data',
+      caveat:
+        'Scope: dividend yields are the dp field in SWS Research index analysis, the aggregate dividend yield of the 31 SWS 2021 level-1 industry indices (based on total shares of constituents), in %. Index rebalancing and dividend implementation can cause daily jumps.',
     },
     dividendWatch: {
       title: 'Dividend yield monitor',

@@ -456,6 +456,8 @@ const DIVIDEND_YIELD_COLORS: Record<string, string> = {
   spread: '#059669',
 }
 const DIVIDEND_YIELD_SERIES = ['all', 'large', 'mid', 'small'] as const
+const SECTOR_DIVIDEND_DEFAULT_COUNT = 6
+const SECTOR_DIVIDEND_COLOR_FALLBACK = '#64748b'
 const DIVIDEND_YIELD_METRIC_KEYS = {
   all: 'etfShares.dividendYield.metrics.all',
   large: 'etfShares.dividendYield.metrics.large',
@@ -507,6 +509,7 @@ const GROUP_LABEL_KEYS = {
   autoSales: 'etfShares.groups.autoSales',
   usM2Gold: 'etfShares.groups.usM2Gold',
   dividendYield: 'etfShares.groups.dividendYield',
+  sectorDividendYield: 'etfShares.groups.sectorDividendYield',
   dividendWatch: 'etfShares.groups.dividendWatch',
   usCompare: 'etfShares.groups.usCompare',
   aluminum: 'etfShares.groups.aluminum',
@@ -544,6 +547,11 @@ interface ChartSeries {
 function seriesColor(index: number): string {
   if (!Number.isFinite(index) || index < 0) return SERIES_COLORS[0]
   return SERIES_COLORS[Math.trunc(index) % SERIES_COLORS.length]
+}
+
+function sectorSeriesColor(index: number): string {
+  if (!Number.isFinite(index) || index < 0) return SECTOR_DIVIDEND_COLOR_FALLBACK
+  return `hsl(${(Math.trunc(index) * 137.508) % 360} 68% 45%)`
 }
 
 function focusAfterLoad(group: string, funds: FundSeries[], current: string | null): string | null {
@@ -7027,6 +7035,190 @@ function DividendYieldDashboard({ data }: { data: MetricsPayload }) {
   )
 }
 
+function SectorDividendYieldDashboard({ data }: { data: MetricsPayload }) {
+  const { t } = useTranslation('configuration')
+  const dateTick = (day: string) => day.slice(2, 7)
+  const colorByCode = useMemo(
+    () =>
+      new Map(
+        data.metrics.map((metric, index) => [metric.id, sectorSeriesColor(index)]),
+      ),
+    [data.metrics],
+  )
+  const sectors = useMemo(
+    () =>
+      [...data.metrics].sort(
+        (left, right) =>
+          (right.latest ?? Number.NEGATIVE_INFINITY) -
+          (left.latest ?? Number.NEGATIVE_INFINITY),
+      ),
+    [data.metrics],
+  )
+  const [selected, setSelected] = useState<Set<string>>(
+    () =>
+      new Set(
+        sectors
+          .slice(0, SECTOR_DIVIDEND_DEFAULT_COUNT)
+          .map((sector) => sector.id),
+      ),
+  )
+  const toggleSector = (code: string) => {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(code)) {
+        next.delete(code)
+      } else {
+        next.add(code)
+      }
+      return next
+    })
+  }
+  const chartSeries: ChartSeries[] = sectors
+    .filter((sector) => selected.has(sector.id))
+    .map((sector) => ({
+      code: sector.id,
+      name: sector.label ?? sector.id,
+      color: colorByCode.get(sector.id) ?? SECTOR_DIVIDEND_COLOR_FALLBACK,
+      values: data.series[sector.id] ?? [],
+    }))
+  const sources = data.sources ?? []
+
+  return (
+    <div className="space-y-4">
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-4 py-2.5">
+          <span
+            className="h-4 w-1 rounded"
+            style={{
+              backgroundColor:
+                (sectors[0] && colorByCode.get(sectors[0].id)) ||
+                SECTOR_DIVIDEND_COLOR_FALLBACK,
+            }}
+          />
+          <h2 className="text-[13px] font-semibold">
+            {t('etfShares.sectorDividendYield.charts.title')}
+          </h2>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {t('etfShares.sectorDividendYield.charts.daily')}
+          </span>
+          {data.as_of && (
+            <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+              {data.as_of}
+            </span>
+          )}
+        </div>
+        <div className="px-2 pb-2 pt-3 md:px-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-[11px] text-muted-foreground/80">
+              {t('etfShares.sectorDividendYield.charts.hint')}
+            </p>
+            <ChartLegend items={chartSeries} />
+          </div>
+          <ShareChart
+            dates={data.dates}
+            series={chartSeries}
+            emptyText={
+              chartSeries.length > 0
+                ? t('etfShares.sectorDividendYield.charts.empty')
+                : t('etfShares.sectorDividendYield.charts.emptySelection')
+            }
+            unitLabel={t('etfShares.sectorDividendYield.charts.yUnit')}
+            ariaLabel={t('etfShares.sectorDividendYield.charts.title')}
+            labelByName
+            valueUnit="%"
+            valueDigits={2}
+            sortTooltip={false}
+            xTickFormat={dateTick}
+          />
+        </div>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">
+            {t('etfShares.sectorDividendYield.rankingTitle')}
+          </h2>
+          <span className="text-[11px] text-muted-foreground">
+            {t('etfShares.sectorDividendYield.rankingHint')}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 p-3 sm:grid-cols-3 md:p-4 lg:grid-cols-4">
+          {sectors.map((sector) => {
+            const active = selected.has(sector.id)
+            const color =
+              colorByCode.get(sector.id) ?? SECTOR_DIVIDEND_COLOR_FALLBACK
+            return (
+              <button
+                key={sector.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggleSector(sector.id)}
+                className={`flex flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                  active
+                    ? 'border-transparent bg-accent/60'
+                    : 'border-border/60 hover:bg-accent/30'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 text-[11px]">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: color,
+                      opacity: active ? 1 : 0.35,
+                    }}
+                  />
+                  <span className="truncate">{sector.label}</span>
+                  <span className="ml-auto font-mono font-medium text-foreground">
+                    {formatValue(sector.latest, 2)}
+                    {t('etfShares.sectorDividendYield.units.percent')}
+                  </span>
+                </span>
+                <span
+                  className={`pl-3.5 font-mono text-[10px] ${marketSignTextClass(sector.delta)}`}
+                >
+                  {t('etfShares.sectorDividendYield.stats.thirtyDay')}{' '}
+                  {formatDelta(sector.delta, 2)}
+                  {t('etfShares.sectorDividendYield.units.pp')}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="card space-y-2 px-4 py-3">
+        <div className="text-[11px] font-medium text-muted-foreground">
+          {t('etfShares.sectorDividendYield.sourcesTitle')}
+        </div>
+        <ul className="space-y-1 text-[11px] text-muted-foreground/80">
+          {sources.map((source) => (
+            <li key={source.id} className="flex flex-wrap gap-x-1.5">
+              <span>{source.name}</span>
+              <span>· {source.cadence}</span>
+              {source.start && (
+                <span>
+                  · {t('etfShares.sectorDividendYield.since', { date: source.start })}
+                </span>
+              )}
+              {source.latest && (
+                <span>
+                  · {t('etfShares.sectorDividendYield.latest', { date: source.latest })}
+                </span>
+              )}
+              {!source.latest && (
+                <span>· {t('etfShares.sectorDividendYield.noSourceData')}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="text-[11px] text-muted-foreground/80">
+          {t('etfShares.sectorDividendYield.caveat')}
+        </p>
+      </section>
+    </div>
+  )
+}
+
 function DividendWatchDashboard({
   data,
   onChanged,
@@ -8060,6 +8252,7 @@ function EtfSharesPage() {
   const isHydropowerGroup = activeGroup?.id === 'hydropower'
   const isHogCycleGroup = activeGroup?.id === 'hogCycle'
   const isDividendYieldGroup = activeGroup?.id === 'dividendYield'
+  const isSectorDividendYieldGroup = activeGroup?.id === 'sectorDividendYield'
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
   const pageTitle = isSz50Group
@@ -8090,6 +8283,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.title')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.title')
+                : isSectorDividendYieldGroup
+                  ? t('etfShares.sectorDividendYield.title')
                 : isDividendWatchGroup
                   ? t('etfShares.dividendWatch.title')
               : isGoldReservesGroup
@@ -8139,6 +8334,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.badge')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.badge')
+                : isSectorDividendYieldGroup
+                  ? t('etfShares.sectorDividendYield.badge')
                 : isDividendWatchGroup
                   ? t('etfShares.dividendWatch.badge')
               : isGoldReservesGroup
@@ -8192,6 +8389,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.subtitle')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.subtitle')
+                : isSectorDividendYieldGroup
+                  ? t('etfShares.sectorDividendYield.subtitle')
                 : isDividendWatchGroup
                   ? t('etfShares.dividendWatch.subtitle')
               : isGoldReservesGroup
@@ -8235,6 +8434,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.loading')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.loading')
+                : isSectorDividendYieldGroup
+                  ? t('etfShares.sectorDividendYield.loading')
                 : isDividendWatchGroup
                   ? t('etfShares.dividendWatch.loading')
               : isGoldReservesGroup
@@ -8274,6 +8475,8 @@ function EtfSharesPage() {
               ? t('etfShares.usM2Gold.noData')
               : isDividendYieldGroup
                 ? t('etfShares.dividendYield.noData')
+                : isSectorDividendYieldGroup
+                  ? t('etfShares.sectorDividendYield.noData')
                 : isDividendWatchGroup
                   ? t('etfShares.dividendWatch.noData')
               : isGoldReservesGroup
@@ -8471,6 +8674,10 @@ function EtfSharesPage() {
                     ? t('etfShares.dividendYield.updatedCount', {
                         count: curve.coverage.trading_days,
                       })
+                  : isSectorDividendYieldGroup
+                    ? t('etfShares.sectorDividendYield.updatedCount', {
+                        count: curve.coverage.trading_days,
+                      })
                   : isGoldReservesGroup
                     ? t('etfShares.goldReserves.updatedCount', {
                         count: curve.coverage.trading_days,
@@ -8541,6 +8748,7 @@ function EtfSharesPage() {
                 !isAutoSalesGroup &&
                 !isUsM2GoldGroup &&
                 !isDividendYieldGroup &&
+                !isSectorDividendYieldGroup &&
                 !isDividendWatchGroup &&
                 !isGoldReservesGroup &&
                 !isScfiGroup &&
@@ -8697,6 +8905,8 @@ function EtfSharesPage() {
             <HogCycleDashboard data={metricsCurve} />
           ) : isDividendYieldGroup && metricsCurve ? (
             <DividendYieldDashboard data={metricsCurve} />
+          ) : isSectorDividendYieldGroup && metricsCurve ? (
+            <SectorDividendYieldDashboard data={metricsCurve} />
           ) : isDividendWatchGroup && watchPayload ? (
             <DividendWatchDashboard data={watchPayload} onChanged={handleCoalChanged} />
           ) : !hasData ? (
