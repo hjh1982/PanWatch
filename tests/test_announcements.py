@@ -254,7 +254,10 @@ class TestStorage:
         page = db.query(ReportPage).filter_by(token=token).one()
         assert page.kind == "announcement_digest"
         assert "关于重大资产重组的进展公告" in page.html
-        assert "<table>" in page.html and "公司" in page.html
+        assert "<table>" in page.html
+        assert "公告日期" in page.html and "公司" in page.html and "公告" in page.html
+        assert page.html.index("公告日期") < page.html.index("公司") < page.html.index("公告</th>")
+        assert '<td class="when">' in page.html and '<td class="company">' in page.html
 
     def test_push_digest_falls_back_to_text_without_base_url(self, db, monkeypatch):
         """未配置公开地址时报告链接无法在外部打开，回退全文推送"""

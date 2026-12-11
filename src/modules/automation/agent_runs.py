@@ -73,6 +73,8 @@ def record_agent_run(
     notify_sent: bool = False,
     context_chars: int = 0,
     model_label: str = "",
+    report_url: str = "",
+    report_subtitle: str = "",
 ) -> None:
     """记录一次 Agent 运行结果到数据库。
 
@@ -88,6 +90,8 @@ def record_agent_run(
         notify_sent: 通知是否发送成功
         context_chars: prompt/context 字符数
         model_label: 本次运行使用的模型标识
+        report_url: 对外报告页链接（晨报生成时写入通知中心的展示信息）
+        report_subtitle: 报告副标题，与 Bark 推送保持一致
     """
     db = SessionLocal()
     try:
@@ -123,7 +127,11 @@ def record_agent_run(
         db.flush()
         if status in ("success", "failed"):
             from src.modules.notifications.sources import agent_result
-            agent_result(db, existing)
+            agent_result(
+                db, existing,
+                report_url=(report_url or "").strip(),
+                report_subtitle=(report_subtitle or "").strip(),
+            )
         db.commit()
     except Exception as e:
         logger.warning(f"写入 AgentRun 失败: {e}")

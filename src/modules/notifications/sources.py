@@ -18,13 +18,18 @@ def assistant_event(db, task, sequence, kind, *, occurred_at=None, read_at=None,
         occurred_at=occurred_at, read_at=read_at, resolved_at=resolved_at, toast_eligible=legacy_id is None, event_id=legacy_id, expires_at=expires_at)
 
 
-def agent_result(db, run):
+def agent_result(db, run, *, report_url='', report_subtitle=''):
     if (run.agent_name == 'intraday_monitor' and run.status == 'success'
             and run.trigger_source == 'schedule' and not run.error
             and not run.notify_attempted and not run.notify_sent
             and is_idle_single_summary(run.result)):
         return None
     service = NotificationService(db)
+    params = agent_notification_params(db, [run])[run.id]
+    if report_url:
+        params['url'] = report_url
+    if report_subtitle:
+        params['subtitle'] = report_subtitle
     group = f'agent:{run.agent_name}:failures'
     episode = db.query(NotificationEvent).filter(NotificationEvent.source == 'agent', NotificationEvent.event_type == 'agent_failed', NotificationEvent.group_key.like(group + ':%'), NotificationEvent.resolved_at.is_(None))
     previous = episode.order_by(NotificationEvent.id).first()
@@ -37,7 +42,7 @@ def agent_result(db, run):
         dedupe_key=f'agent:{run.trace_id or run.id}:{run.status}', subject_kind='agent_run', subject_id=str(run.id),
         correlation_id=run.trace_id or str(run.id), title=run.agent_name, group_key=(previous.group_key if previous else f'{group}:{run.trace_id or run.id}') if run.status == 'failed' else f'agent:{run.agent_name}',
         severity='warning' if run.status == 'failed' else 'info', action=dict(kind='agent_run', run_id=run.id),
-        template_params=agent_notification_params(db, [run])[run.id],
+        template_params=params,
         toast_eligible=run.status == 'failed' and previous is None)
 
 

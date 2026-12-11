@@ -192,6 +192,8 @@ class AgentScheduler:
                         ),
                         notify_sent=bool(raw.get("notified", False)),
                         model_label=context.model_label,
+                        report_url=str(raw.get("report_url") or ""),
+                        report_subtitle=str(raw.get("subtitle") or ""),
                     )
                 logger.info(f"[调度] Agent 执行完成: {agent.display_name}")
         except Exception as e:

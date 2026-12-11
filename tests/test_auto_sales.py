@@ -177,7 +177,7 @@ def test_目录包含乘用车产销分组():
 
 
 def test_曲线接口分发到乘用车产销服务(monkeypatch):
-    from src.modules.market.api import etf_shares as api
+    from src.modules.market import statistics_refresh
 
     monkeypatch.setattr(
         service,
@@ -196,7 +196,9 @@ def test_曲线接口分发到乘用车产销服务(monkeypatch):
         },
     )
 
-    payload = api._load_curve(None, "autoSales", 30, force=False, full=False)
+    payload = statistics_refresh.load_group_curve(
+        None, "autoSales", 30, force=False, full=False
+    )
 
     assert payload["group"] == "autoSales"
     assert payload["dates"] == ["2026-09"]

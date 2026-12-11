@@ -28,7 +28,8 @@ def digest_sections(digest: dict[str, Any]) -> list[dict[str, Any]]:
         for item in items:
             level = int(item.get("importance") or 0)
             rows.append([
-                {"text": item.get("display") or ""},
+                {"text": item.get("time") or "", "class": "when"},
+                {"text": item.get("display") or "", "class": "company"},
                 {
                     "text": _clean(item.get("title")),
                     "url": (item.get("url") or "").strip(),
@@ -38,7 +39,7 @@ def digest_sections(digest: dict[str, Any]) -> list[dict[str, Any]]:
             ])
         sections.append({
             "heading": "%s（%d）" % (section.get("title") or "", len(items)),
-            "table": {"headers": ["公司", "公告"], "rows": rows},
+            "table": {"headers": ["公告日期", "公司", "公告"], "rows": rows},
         })
     return sections
 

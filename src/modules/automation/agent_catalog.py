@@ -60,7 +60,7 @@ AGENT_SEED_SPECS: tuple[AgentSeedSpec, ...] = (
     AgentSeedSpec(
         name="morning_report",
         display_name="每日晨报",
-        description="盘前抓取隔夜全球市场、快讯与煤炭/电解铝产业动态，AI 生成晨报并推送 Bark",
+        description="盘前抓取隔夜全球市场、快讯与煤炭/电解铝/生猪产业动态，AI 生成晨报并推送 Bark",
         enabled=False,
         schedule="0 8 * * 1-5",
         execution_mode="batch",

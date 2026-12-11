@@ -169,6 +169,11 @@ def _load_rows(*, force: bool) -> dict[str, dict[str, float]]:
         return previous
 
 
+def load_rows(*, force: bool = False) -> dict[str, dict[str, float]]:
+    """近端两融指标（亿元/亿股），供晨报等其他模块复用。"""
+    return _load_rows(force=force)
+
+
 def _classify_state(
     drawdown_pct: float | None,
     velocity_slow: float | None,

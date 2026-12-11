@@ -80,16 +80,21 @@ export default function NotificationPanel({ monitor, onClose, onOpen }: Props) {
       {loading && <p role="status" className="text-[12px] text-muted-foreground">{tr('loading')}</p>}
       {!loading && !failed && page.items.length === 0 && <p className="text-[12px] text-muted-foreground">{tr('empty')}</p>}
       <ul className="space-y-2">
-        {visibleItems.map(item => <li key={item.id} data-notification-id={item.id} className={`rounded-xl border p-3 ${!item.read_at && !item.resolved_at ? 'border-primary/20 bg-primary/5' : 'border-border bg-background'}`}>
+        {visibleItems.map(item => {
+          const url = typeof item.template_params.url === 'string' ? item.template_params.url : ''
+          const subtitle = typeof item.template_params.subtitle === 'string' ? item.template_params.subtitle : ''
+          const agent = item.source === 'agent'
+          return <li key={item.id} data-notification-id={item.id} className={`rounded-xl border p-3 ${!item.read_at && !item.resolved_at ? 'border-primary/20 bg-primary/5' : 'border-border bg-background'}`}>
           <div className="mb-1 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
             <span>{tr(`sources.${item.source}`)}</span><span>{formatDate(item.occurred_at)}</span>
             {item.action_required && <span className="text-primary">{tr('pending')}</span>}
             {item.resolved_at && <span>{tr('resolved')}</span>}
           </div>
           <p className="break-words text-[13px] font-medium">{notificationTitle(item, translate)}</p>
-          <p className="mt-1 text-[12px] text-muted-foreground">{tr(`events.${item.template_key}`, item.template_params)}</p>
-          {typeof item.template_params.url === 'string' && item.template_params.url
-            ? <a href={item.template_params.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[12px] text-primary hover:underline">{tr('openDoc')}</a>
+          {(!url || !agent) && <p className="mt-1 text-[12px] text-muted-foreground">{tr(`events.${item.template_key}`, item.template_params)}</p>}
+          {url && agent && subtitle ? <p className="mt-1 text-[12px] text-muted-foreground">{subtitle}</p> : null}
+          {url
+            ? <a href={url} target="_blank" rel="noreferrer" className="mt-1 inline-block break-all text-[12px] text-primary hover:underline">{tr(agent ? 'viewReportLink' : 'reportPageLink', { url })}</a>
             : null}
           {!item.available && <p className="mt-1 text-[12px] text-muted-foreground">{tr('sourceGone')}</p>}
           {group(item).length > 1 && <button className="mt-2 text-[11px] text-primary" onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(item.group_key)) next.delete(item.group_key); else next.add(item.group_key); return next })}>{tr(expanded.has(item.group_key) ? 'collapseFailures' : 'repeatedFailures', { count: group(item).length })}</button>}
@@ -98,7 +103,7 @@ export default function NotificationPanel({ monitor, onClose, onOpen }: Props) {
             {!item.read_at && <button className={button} disabled={monitor.changing} onClick={() => void mutate(item)}>{tr('read')}</button>}
             <button className={button} disabled={monitor.changing || item.action_required} onClick={() => void mutate(item, !item.archived_at)}>{tr(item.archived_at ? 'restore' : 'archive')}</button>
           </div>
-        </li>)}
+        </li>})}
       </ul>
       {page.next_cursor && <button className={`${button} mt-4 w-full`} disabled={loading} onClick={() => void load(page.next_cursor!)}>{tr('more')}</button>}
     </DialogContent>

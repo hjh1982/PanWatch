@@ -8,28 +8,12 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from src.modules.market import (
-    aluminum_inventory_service,
-    aluminum_service,
-    auto_sales_service,
-    coal_ltc_service,
-    coal_monthly_service,
-    coal_pci_service,
     coal_price_service,
     dividend_watch_service,
-    dividend_yield_service,
-    etf_share_service,
-    global_coal_service,
-    gold_reserves_service,
-    hog_cycle_service,
-    hydropower_service,
-    margin_service,
-    scfi_service,
-    sector_dividend_yield_service,
-    three_gorges_service,
     us_compare_service,
-    us_m2_gold_service,
 )
 from src.modules.market.etf_share_service import catalog_payload
+from src.modules.market.statistics_refresh import load_group_curve
 from src.platform.persistence.database import get_db
 from src.web.errors import api_error
 
@@ -40,84 +24,6 @@ router = APIRouter()
 class CoalPricePointCommand(BaseModel):
     date: str
     price: float
-
-
-def _load_curve(
-    db: Session,
-    group: str,
-    days: int,
-    *,
-    force: bool,
-    full: bool,
-):
-    if group == margin_service.MARGIN_GROUP_ID:
-        return margin_service.get_curve_payload(group, days, force=force)
-    if group == coal_price_service.COAL_GROUP_ID:
-        return coal_price_service.get_curve_payload(
-            db, group, days, force=force, full=full
-        )
-    if group == coal_ltc_service.COAL_LTC_GROUP_ID:
-        return coal_ltc_service.get_curve_payload(
-            db, group, days, force=force, full=full
-        )
-    if group in (
-        coal_monthly_service.COAL_MONTHLY_GROUP_ID,
-        coal_monthly_service.COAL_POWER_GROUP_ID,
-    ):
-        return coal_monthly_service.get_curve_payload(
-            db, group, days, force=force, full=full
-        )
-    if group == aluminum_service.ALUMINUM_GROUP_ID:
-        return aluminum_service.get_curve_payload(db, group, days, force=force)
-    if group == aluminum_inventory_service.ALUMINUM_INVENTORY_GROUP_ID:
-        return aluminum_inventory_service.get_curve_payload(
-            db, group, days, force=force, full=full
-        )
-    if group == three_gorges_service.THREE_GORGES_GROUP_ID:
-        return three_gorges_service.get_curve_payload(
-            db, group, days, force=force
-        )
-    if group == global_coal_service.GLOBAL_COAL_GROUP_ID:
-        return global_coal_service.get_curve_payload(
-            group, days, force=force
-        )
-    if group == coal_pci_service.COAL_PCI_GROUP_ID:
-        return coal_pci_service.get_curve_payload(group, days, force=force)
-    if group == auto_sales_service.AUTO_SALES_GROUP_ID:
-        return auto_sales_service.get_curve_payload(
-            group, days, force=force
-        )
-    if group == us_m2_gold_service.US_M2_GOLD_GROUP_ID:
-        return us_m2_gold_service.get_curve_payload(
-            group, days, force=force
-        )
-    if group == dividend_yield_service.DIVIDEND_YIELD_GROUP_ID:
-        return dividend_yield_service.get_curve_payload(
-            group, days, force=force
-        )
-    if group == sector_dividend_yield_service.SECTOR_DIVIDEND_YIELD_GROUP_ID:
-        return sector_dividend_yield_service.get_curve_payload(
-            group, days, force=force
-        )
-    if group == dividend_watch_service.DIVIDEND_WATCH_GROUP_ID:
-        return dividend_watch_service.get_payload(db, force=force)
-    if group == gold_reserves_service.GOLD_RESERVES_GROUP_ID:
-        return gold_reserves_service.get_curve_payload(
-            group, days, force=force
-        )
-    if group == scfi_service.SCFI_GROUP_ID:
-        return scfi_service.get_curve_payload(group, days, force=force)
-    if group == hydropower_service.HYDROPOWER_GROUP_ID:
-        return hydropower_service.get_curve_payload(group, days, force=force)
-    if group == hog_cycle_service.HOG_CYCLE_GROUP_ID:
-        return hog_cycle_service.get_curve_payload(group, days, force=force)
-    if group == us_compare_service.US_COMPARE_GROUP_ID:
-        return us_compare_service.get_compare_payload(
-            ",".join(us_compare_service.DEFAULT_SYMBOLS),
-            "ytd",
-            force=force,
-        )
-    return etf_share_service.get_curve_payload(db, group, days, force=force)
 
 
 def _coal_point_error(exc: ValueError):
@@ -146,7 +52,7 @@ async def etf_share_curve(
 ):
     try:
         return await asyncio.to_thread(
-            lambda: _load_curve(db, group, days, force=False, full=full)
+            lambda: load_group_curve(db, group, days, force=False, full=full)
         )
     except ValueError as exc:
         raise api_error(400, "etf_share_group_invalid", "未知的 ETF 分组") from exc
@@ -161,7 +67,7 @@ async def etf_share_refresh(
 ):
     try:
         return await asyncio.to_thread(
-            lambda: _load_curve(db, group, days, force=True, full=full)
+            lambda: load_group_curve(db, group, days, force=True, full=full)
         )
     except ValueError as exc:
         raise api_error(400, "etf_share_group_invalid", "未知的 ETF 分组") from exc

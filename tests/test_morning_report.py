@@ -49,9 +49,10 @@ def _sample_data() -> dict:
         "fx": ["离岸人民币(USD/CNH) 7.1"],
         "nikkei": "日经225 +0.3%",
         "news": ["11-10 08:00 测试快讯"],
-        "ashare": ["上证指数 +0.10%"],
+        "ashare": ["两融余额 18000 亿（2026-11-09，较前日 +50 亿，来源：东财）"],
         "coal": ["CCTD秦皇岛动力煤5500 700元/吨"],
         "alu": ["沪铝主力 20000 (+0.50%)"],
+        "hog": ["外三元生猪 15.20 元/公斤（2026-11-09，较前日 +0.50%，来源：中国养猪网）"],
         "timestamp": "2026-11-10T08:00:00",
     }
 
@@ -139,23 +140,127 @@ def test_sina_7x24_stops_at_window_edge(monkeypatch):
     assert calls == [1, 2]
 
 
+def test_margin_lines_from_market_rows(monkeypatch):
+    """昨日复盘用两融：余额、较前日变化与融资/融券余额，全部换算为亿。"""
+    from src.modules.market import margin_service
+
+    monkeypatch.setattr(margin_service, "load_rows", lambda **kwargs: {
+        "2026-11-07": {"total_balance": 17900.0, "rz_balance": 17700.0, "rq_balance": 200.0},
+        "2026-11-08": {"total_balance": 18050.4, "rz_balance": 17840.2, "rq_balance": 210.2},
+    })
+    lines = mr._fetch_margin()
+    assert lines[0] == "两融余额 18050 亿（2026-11-08，较前日 +150 亿，来源：东财）"
+    assert lines[1] == "融资余额 17840 亿"
+    assert lines[2] == "融券余额 210.2 亿"
+
+
+def test_margin_lines_marked_unavailable_without_rows(monkeypatch):
+    from src.modules.market import margin_service
+
+    monkeypatch.setattr(margin_service, "load_rows", lambda **kwargs: {})
+    assert mr._fetch_margin() == ["两融余额 暂未获取"]
+
+
+def test_hog_lines_include_price_ratio_and_sow(monkeypatch):
+    """生猪跟踪：日度价格、猪粮比与能繁母猪存栏；行业动态走关键词快讯。"""
+    from src.modules.market import hog_cycle_service
+
+    monkeypatch.setattr(hog_cycle_service, "get_curve_payload", lambda group_id, days: {
+        "daily": {
+            "dates": ["2026-11-08", "2026-11-09"],
+            "hog_price": [15.12, 15.20],
+            "ratio": [6.4, 6.45],
+        },
+        "metrics": [
+            {"id": "sow", "latest": 4035.0, "latest_date": "2026-10-31"},
+        ],
+    })
+    monkeypatch.setattr(mr, "_fetch_keyword_news", lambda hours, keywords, limit: ["四川启动猪肉收储"])
+    lines = mr._fetch_hog()
+    assert lines[0] == "外三元生猪 15.20 元/公斤（2026-11-09，较前日 +0.53%，来源：中国养猪网）"
+    assert lines[1].startswith("猪粮比 6.45:1")
+    assert lines[2] == "能繁母猪存栏 4035 万头（2026-10，来源：农业农村部）"
+    assert lines[3] == "生猪行业动态：四川启动猪肉收储"
+
+
 def test_collect_skips_non_trading_day(monkeypatch):
-    """非交易日直接跳过，不发起任何抓取。"""
+    """非交易日直接跳过，不发起任何抓取，也不刷新统计数据。"""
     monkeypatch.setattr(mr, "is_trading_day", lambda market: False)
 
     def fail(*a, **k):
         raise AssertionError("非交易日不应抓取")
 
     monkeypatch.setattr(mr, "_fetch_us_market", fail)
+    monkeypatch.setattr(mr, "_refresh_statistics", fail)
     data = asyncio.run(mr.MorningReportAgent().collect(_context()))
     assert data["skipped"] is True
+
+
+def test_collect_refreshes_statistics_before_fetch(monkeypatch):
+    """发送晨报前先强制刷新全部统计数据，再抓取行情。"""
+    events = []
+
+    def mark(name, value):
+        def fn(*a, **k):
+            events.append(name)
+            return value
+        return fn
+
+    monkeypatch.setattr(mr, "is_trading_day", lambda market: True)
+    monkeypatch.setattr(
+        mr, "_refresh_statistics",
+        lambda: events.append("refresh") or {
+            "total": 2, "refreshed": ["margin"], "failed": {}, "duration_s": 0.1,
+        },
+    )
+    monkeypatch.setattr(mr, "_fetch_us_market", mark("fetch", (["u"], ["t"], ["c"])))
+    monkeypatch.setattr(mr, "_fetch_commodities", mark("fetch", ["comm"]))
+    monkeypatch.setattr(mr, "_fetch_fx", mark("fetch", ["fx"]))
+    monkeypatch.setattr(mr, "_fetch_nikkei", mark("fetch", "nikkei"))
+    monkeypatch.setattr(mr, "_fetch_news", mark("fetch", ["news"]))
+    monkeypatch.setattr(mr, "_fetch_a_share", mark("fetch", ["ashare"]))
+    monkeypatch.setattr(
+        mr, "_fetch_commodity_industry", mark("fetch", (["coal"], ["alu"], ["hog"]))
+    )
+
+    data = asyncio.run(mr.MorningReportAgent().collect(_context()))
+    assert events[0] == "refresh"
+    assert set(events[1:]) == {"fetch"}
+    assert data["statistics_refresh"]["total"] == 2
+    assert data["hog"] == ["hog"]
+
+
+def test_refresh_statistics_closes_session(monkeypatch):
+    """刷新入口自行开合数据库会话，刷新失败也不外抛。"""
+    from src.modules.market import statistics_refresh
+    from src.platform.persistence import database
+
+    closed = []
+
+    class FakeSession:
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(database, "SessionLocal", FakeSession)
+    monkeypatch.setattr(
+        statistics_refresh, "refresh_all",
+        lambda db: {"total": 0, "refreshed": [], "failed": {}, "duration_s": 0.0},
+    )
+    assert mr._refresh_statistics()["total"] == 0
+
+    def boom(db):
+        raise RuntimeError("db locked")
+
+    monkeypatch.setattr(statistics_refresh, "refresh_all", boom)
+    assert mr._refresh_statistics() == {}
+    assert len(closed) == 2
 
 
 def test_build_prompt_contains_all_sections():
     """Prompt 包含全部数据分区，系统提示词来自模板文件。"""
     system, user = mr.MorningReportAgent().build_prompt(_sample_data(), _context())
     assert "A股盘前策略分析师" in system
-    for section in ["隔夜美股", "商品", "汇率与利率", "亚太早盘", "国内快讯", "A股昨日", "动力煤", "电解铝"]:
+    for section in ["隔夜美股", "商品", "汇率与利率", "亚太早盘", "国内快讯", "A股昨日", "动力煤", "电解铝", "生猪"]:
         assert section in user
     assert "测试快讯" in user
 
@@ -317,6 +422,7 @@ def test_send_notification_pushes_report_link(monkeypatch):
     assert sent["body"] == "查看报告：http://panwatch.local:8000/reports/abc"
     assert sent["url"] == "http://panwatch.local:8000/reports/abc"
     assert sent["subtitle"] == "提要" and sent["group"] == "晨报"
+    assert result.raw_data["report_url"] == "http://panwatch.local:8000/reports/abc"
 
 
 def test_send_notification_falls_back_to_text_without_report(monkeypatch):

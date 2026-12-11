@@ -205,7 +205,7 @@ describe('global notifications', () => {
     const item: NotificationItem = {
       ...notice(1030), source: 'announcement', event_type: 'announcement_digest', template_key: 'announcement_digest',
       title: '公告摘要 3 天',
-      template_params: { day: '2026-12-04', days: 3, total: 12, important: 2, url: 'http://panwatch.local:8000/reports/doxcn1' },
+      template_params: { day: '2026-12-04', days: 3, total: 12, important: 2, routine: 10, url: 'http://panwatch.local:8000/reports/doxcn1' },
       actions: [{ kind: 'announcement_digest', day: '2026-12-04', days: 3 }],
     }
     vi.mocked(notificationsApi.list).mockResolvedValue({ items: [item], next_cursor: null, observed_id: item.id })
@@ -213,11 +213,26 @@ describe('global notifications', () => {
     show(); fireEvent.click(await screen.findByRole('button', { name: '通知：0 条未读' }))
     fireEvent.click(await screen.findByRole('button', { name: '查看全部通知' }))
     expect(await screen.findByText('公告摘要 3 天')).toBeTruthy()
-    expect(screen.getByText('2026-12-04 共 12 条公告，重要 2 条。')).toBeTruthy()
-    expect(screen.getByRole('link', { name: '打开报告页面' }).getAttribute('href')).toBe('http://panwatch.local:8000/reports/doxcn1')
+    expect(screen.getByText('共 12 条 · 重要 2 · 例行 10')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '报告页面：http://panwatch.local:8000/reports/doxcn1' }).getAttribute('href')).toBe('http://panwatch.local:8000/reports/doxcn1')
     fireEvent.click(screen.getByRole('button', { name: '查看公告' }))
     expect(await screen.findByText('/announcements')).toBeTruthy()
     expect(notificationsApi.target).toHaveBeenCalledWith(1030)
+  })
+
+  it('shows the morning report notice like the Bark message', async () => {
+    const item: NotificationItem = {
+      ...notice(1031, 'agent'), template_key: 'agent_completed',
+      title: 'morning_report',
+      template_params: { agent_name: 'morning_report', subtitle: '隔夜美股走强，关注量能', url: 'http://panwatch.local:8000/reports/abc' },
+    }
+    vi.mocked(notificationsApi.list).mockResolvedValue({ items: [item], next_cursor: null, observed_id: item.id })
+    show(); fireEvent.click(await screen.findByRole('button', { name: '通知：0 条未读' }))
+    fireEvent.click(await screen.findByRole('button', { name: '查看全部通知' }))
+    expect(await screen.findByText('每日晨报')).toBeTruthy()
+    expect(screen.getByText('隔夜美股走强，关注量能')).toBeTruthy()
+    expect(screen.queryByText('报告已生成，可以查看运行结果。')).toBeNull()
+    expect(screen.getByRole('link', { name: '查看报告：http://panwatch.local:8000/reports/abc' }).getAttribute('href')).toBe('http://panwatch.local:8000/reports/abc')
   })
 })
 

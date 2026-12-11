@@ -47,7 +47,8 @@ export const configuration = {
   "viewReport": "查看报告",
   "viewHit": "查看命中",
   "viewAnnouncements": "查看公告",
-  "openDoc": "打开报告页面",
+  "reportPageLink": "报告页面：{{url}}",
+  "viewReportLink": "查看报告：{{url}}",
   "viewConversation": "查看会话",
   "report": "Agent 运行结果",
   "hit": "价格提醒命中",
@@ -75,7 +76,7 @@ export const configuration = {
     "agent_completed": "报告已生成，可以查看运行结果。",
     "agent_failed": "Agent 执行失败，可以查看运行记录。",
     "price_alert_hit": "{{market}}:{{symbol}} 命中规则，价格 {{price}}。",
-    "announcement_digest": "{{day}} 共 {{total}} 条公告，重要 {{important}} 条。"
+    "announcement_digest": "共 {{total}} 条 · 重要 {{important}} · 例行 {{routine}}"
   },
   "toasts": {
     "assistant_completed": "“{{title}}”已完成",
@@ -357,7 +358,7 @@ export const configuration = {
     pageTitle: 'Agent',
     runStatuses: { running: '运行中', success: '成功', failed: '失败' },
     catalog: {
-      morning_report: { name: '每日晨报', description: '盘前抓取隔夜全球市场、快讯与煤炭/电解铝产业动态，AI 生成晨报并推送 Bark' },
+      morning_report: { name: '每日晨报', description: '盘前抓取隔夜全球市场、快讯与煤炭/电解铝/生猪产业动态，AI 生成晨报并推送 Bark' },
       premarket_outlook: { name: '盘前分析', description: '开盘前结合行情、技术状态和隔夜资讯，独立生成今日交易展望' },
       intraday_monitor: { name: '盘中监测', description: '交易时段实时监控，AI 智能判断是否有值得关注的信号' },
       daily_report: { name: '收盘复盘', description: '每日收盘后生成复盘报告，包含市场回顾、个股复盘和次日关注' },

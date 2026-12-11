@@ -140,7 +140,7 @@ def test_目录包含全球煤炭分组():
 
 
 def test_曲线接口分发到全球煤炭服务(monkeypatch):
-    from src.modules.market.api import etf_shares as api
+    from src.modules.market import statistics_refresh
 
     monkeypatch.setattr(
         service,
@@ -152,7 +152,9 @@ def test_曲线接口分发到全球煤炭服务(monkeypatch):
         },
     )
 
-    payload = api._load_curve(None, "globalCoal", 30, force=False, full=False)
+    payload = statistics_refresh.load_group_curve(
+        None, "globalCoal", 30, force=False, full=False
+    )
 
     assert payload["group"] == "globalCoal"
     assert payload["dates"] == ["2026-10-22"]

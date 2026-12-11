@@ -27,6 +27,8 @@ table { width: 100%; border-collapse: collapse; background: #fff; border-radius:
 th, td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #eef0f3; }
 th { background: #f7f8fa; font-size: 12px; color: #646a73; font-weight: 600; white-space: nowrap; }
 td:first-child { width: 34%; font-weight: 600; word-break: break-word; }
+td.when { width: 17%; font-weight: 500; color: #646a73; white-space: nowrap; }
+td.company { width: 22%; font-weight: 600; word-break: break-word; }
 td a { color: #072f9a; text-decoration: none; }
 td a:hover { text-decoration: underline; }
 tr:last-child td { border-bottom: none; }
@@ -41,12 +43,15 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e5e6eb;
   h1 { font-size: 21px; }
   th, td { padding: 8px 9px; }
   td:first-child { width: 30%; }
+  td.when { width: 20%; white-space: normal; }
+  td.company { width: 24%; }
 }
 @media (prefers-color-scheme: dark) {
   body { background: #17181c; color: #e8e9eb; }
   table { background: #1f2024; box-shadow: none; }
   th { background: #26272c; color: #a6a9b1; }
   th, td { border-bottom-color: #2b2c31; }
+  td.when { color: #9a9da6; }
   td a { color: #7aa2ff; }
   .callout { background: #1c2a45; border-left-color: #6c93ff; }
   .callout .muted, .meta, .kicker, footer { color: #9a9da6; }
@@ -88,7 +93,9 @@ def _section_html(section: dict[str, Any]) -> str:
         parts.append("</tr></thead><tbody>")
         for row in table["rows"]:
             parts.append("<tr>")
-            parts.extend("<td>%s</td>" % _cell_html(cell) for cell in row)
+            for cell in row:
+                css = str(cell.get("class") or "").strip()
+                parts.append("<td%s>%s</td>" % (' class="%s"' % _esc(css) if css else "", _cell_html(cell)))
             parts.append("</tr>")
         parts.append("</tbody></table>")
     for paragraph in section.get("paragraphs") or []:

@@ -2,7 +2,7 @@
 
 盘前抓取隔夜全球市场数据 → AI 按晨报模板生成 → 生成 PanWatch 公开报告页
 → Bark 推送报告链接（分组「晨报」，副标题为一句话提要）；未配置公开地址时回退纯文本。
-数据源：新浪行情、新浪财经7x24、东财、CCTD、akshare（A股复盘/库存）。
+数据源：新浪行情、新浪财经7x24、东财（两融）、CCTD、akshare（A股复盘/库存）、中国养猪网/农业农村部（生猪）。
 无法获取的项按模板标注「暂未获取」，禁止编造。
 """
 
@@ -158,29 +158,37 @@ def _fetch_news():
         return ["国内新闻 暂未获取"]
 
 
+def _fetch_margin() -> list[str]:
+    """两融数据（东财沪深两市汇总，亿元），替代指数涨跌幅。"""
+    from src.modules.market import margin_service
+
+    try:
+        rows = margin_service.load_rows()
+    except Exception:
+        logger.exception("晨报读取两融数据失败")
+        rows = {}
+    days = sorted(day for day, values in rows.items() if values.get("total_balance") is not None)
+    if not days:
+        return ["两融余额 暂未获取"]
+    last_day, last = days[-1], rows[days[-1]]
+    total = last["total_balance"]
+    text = f"两融余额 {total:.0f} 亿（{last_day}"
+    if len(days) > 1:
+        previous = rows[days[-2]].get("total_balance")
+        if previous:
+            text += f"，较前日 {total - previous:+.0f} 亿"
+    text += "，来源：东财）"
+    lines = [text]
+    if last.get("rz_balance") is not None:
+        lines.append(f"融资余额 {last['rz_balance']:.0f} 亿")
+    if last.get("rq_balance") is not None:
+        lines.append(f"融券余额 {last['rq_balance']:.1f} 亿")
+    return lines
+
+
 def _fetch_a_share():
     import akshare as ak
-    today = datetime.date.today()
-    lines = []
-    em_syms = {"sh000001": "上证指数", "sz399001": "深证成指", "sz399006": "创业板指", "sh000688": "科创50"}
-    for sym, name in em_syms.items():
-        try:
-            df = ak.stock_zh_index_daily_em(symbol=sym, start_date=(today - datetime.timedelta(days=5)).strftime("%Y%m%d"), end_date=today.strftime("%Y%m%d"))
-            df = df.dropna(subset=["pctChg"])
-            if not df.empty:
-                pct = df.iloc[-1]["pctChg"]
-                lines.append(f"{name} {pct:+.2f}%（来源：东财）")
-                continue
-        except Exception:
-            pass
-        try:
-            df = ak.stock_zh_index_daily(symbol=sym)
-            df = df[df["date"].astype(str) < today.strftime("%Y-%m-%d")]
-            prev, last = df.iloc[-2], df.iloc[-1]
-            pct = (last["close"] - prev["close"]) / prev["close"] * 100
-            lines.append(f"{name} {pct:+.2f}%（来源：新浪）")
-        except Exception:
-            lines.append(f"{name} 暂未获取")
+    lines = _fetch_margin()
     try:
         spot = ak.stock_zh_a_spot_em()
         amount = spot["成交额"].sum() / 1e8
@@ -268,6 +276,44 @@ def _fetch_coal_from_db() -> list[str]:
     return coal
 
 
+def _fetch_hog() -> list[str]:
+    """生猪产业跟踪：中国养猪网日度价格与猪粮比 + 农业农村部月度存栏。"""
+    from src.modules.market import hog_cycle_service
+
+    lines: list[str] = []
+    payload: dict = {}
+    try:
+        payload = hog_cycle_service.get_curve_payload(hog_cycle_service.HOG_CYCLE_GROUP_ID, 30)
+    except Exception:
+        logger.exception("晨报读取生猪周期数据失败")
+    daily = payload.get("daily") or {}
+    days = daily.get("dates") or []
+    pigs = daily.get("hog_price") or []
+    if days and pigs:
+        change = ""
+        if len(pigs) > 1 and pigs[-2]:
+            change = f"，较前日 {(pigs[-1] - pigs[-2]) / pigs[-2] * 100:+.2f}%"
+        lines.append(f"外三元生猪 {pigs[-1]:.2f} 元/公斤（{days[-1]}{change}，来源：中国养猪网）")
+    else:
+        lines.append("生猪价格 暂未获取")
+    ratios = daily.get("ratio") or []
+    if ratios:
+        level = hog_cycle_service.ratio_level(ratios[-1])
+        lines.append(f"猪粮比 {ratios[-1]:.2f}:1" + (f"（{level}）" if level else ""))
+    metrics = {metric.get("id"): metric for metric in payload.get("metrics") or []}
+    sow = metrics.get("sow")
+    if sow:
+        lines.append(
+            f"能繁母猪存栏 {sow['latest']:.0f} 万头（{str(sow.get('latest_date') or '')[:7]}，来源：农业农村部）"
+        )
+    try:
+        hits = _fetch_keyword_news(72, ["生猪", "猪价", "能繁母猪", "猪肉", "收储", "养殖"], 2)
+        lines.append("生猪行业动态：" + "；".join(hits) if hits else "生猪行业动态：近72小时暂无重大政策变化")
+    except Exception:
+        lines.append("生猪行业动态：暂未获取")
+    return lines
+
+
 def _fetch_commodity_industry():
     coal, alu = _fetch_coal_from_db(), []
     # 矿难与行业政策 — 从新闻快讯搜关键词
@@ -300,7 +346,30 @@ def _fetch_commodity_industry():
         alu.append("铝行业动态：" + "；".join(hits) if hits else "铝行业动态：近72小时暂无重大政策变化")
     except Exception:
         alu.append("铝行业动态：暂未获取")
-    return coal, alu
+    return coal, alu, _fetch_hog()
+
+
+def _refresh_statistics() -> dict:
+    """发送晨报前强制刷新全部统计数据分组，失败项只记录不阻断。"""
+    from src.modules.market import statistics_refresh
+    from src.platform.persistence.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        summary = statistics_refresh.refresh_all(db)
+    except Exception:
+        logger.exception("晨报刷新统计数据失败")
+        return {}
+    finally:
+        db.close()
+    logger.info(
+        "[晨报] 统计数据已刷新：%s/%s 组，耗时 %ss，失败 %s",
+        len(summary["refreshed"]),
+        summary["total"],
+        summary["duration_s"],
+        summary["failed"] or "无",
+    )
+    return summary
 
 
 class MorningReportAgent(BaseAgent):
@@ -308,12 +377,13 @@ class MorningReportAgent(BaseAgent):
 
     name = "morning_report"
     display_name = "每日晨报"
-    description = "盘前抓取隔夜全球市场、快讯与煤炭/电解铝产业动态，AI 生成晨报并推送 Bark"
+    description = "盘前抓取隔夜全球市场、快讯与煤炭/电解铝/生猪产业动态，AI 生成晨报并推送 Bark"
 
     async def collect(self, context: AgentContext) -> dict:
         if not is_trading_day("CN"):
             return {"skipped": True, "reason": "今日非 A 股交易日"}
-        (us, tech, cn), comm, fx, nikkei, news, ashare, (coal, alu) = await asyncio.gather(
+        refresh = await asyncio.to_thread(_refresh_statistics)
+        (us, tech, cn), comm, fx, nikkei, news, ashare, (coal, alu, hog) = await asyncio.gather(
             asyncio.to_thread(_fetch_us_market),
             asyncio.to_thread(_fetch_commodities),
             asyncio.to_thread(_fetch_fx),
@@ -324,7 +394,8 @@ class MorningReportAgent(BaseAgent):
         )
         return {
             "us": us, "tech": tech, "cn": cn, "comm": comm, "fx": fx,
-            "nikkei": nikkei, "news": news, "ashare": ashare, "coal": coal, "alu": alu,
+            "nikkei": nikkei, "news": news, "ashare": ashare, "coal": coal, "alu": alu, "hog": hog,
+            "statistics_refresh": refresh,
             "timestamp": datetime.datetime.now().isoformat(),
         }
 
@@ -338,9 +409,10 @@ class MorningReportAgent(BaseAgent):
             "== 汇率与利率 ==", *data["fx"],
             "== 亚太早盘 ==", data["nikkei"],
             "== 国内快讯（新浪7x24，近24h）==", *data["news"],
-            "== A股昨日（新浪）==", *data["ashare"],
+            "== A股昨日复盘 ==", *data["ashare"],
             "== 动力煤 ==", *data["coal"],
             "== 电解铝 ==", *data["alu"],
+            "== 生猪 ==", *data["hog"],
         ])
         return system_prompt, "真实数据如下：\n" + user_content
 
@@ -401,6 +473,9 @@ class MorningReportAgent(BaseAgent):
             )
             if not page_url:
                 logger.warning("未配置 panwatch_base_url，晨报以纯文本推送")
+            else:
+                # 通知中心与 Bark 保持同一形态：展示摘要副标题与报告页链接
+                result.raw_data["report_url"] = page_url
         config = channel.config or {}
         extra = {"url": page_url} if page_url else {}
         return await bark.send(

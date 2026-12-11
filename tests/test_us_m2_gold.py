@@ -186,7 +186,7 @@ def test_目录包含M2与黄金分组():
 
 
 def test_曲线接口分发到M2与黄金服务(monkeypatch):
-    from src.modules.market.api import etf_shares as api
+    from src.modules.market import statistics_refresh
 
     monkeypatch.setattr(
         service,
@@ -197,7 +197,9 @@ def test_曲线接口分发到M2与黄金服务(monkeypatch):
         },
     )
 
-    payload = api._load_curve(None, "usM2Gold", 30, force=False, full=False)
+    payload = statistics_refresh.load_group_curve(
+        None, "usM2Gold", 30, force=False, full=False
+    )
 
     assert payload["group"] == "usM2Gold"
     assert payload["dates"] == ["2026-09"]

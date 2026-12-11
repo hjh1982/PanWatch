@@ -436,3 +436,18 @@ def test_batch_notice_does_not_invent_a_single_stock(db):
     db.add(run); db.flush()
     event = agent_result(db, run)
     assert event.template_params == {'agent_name': 'daily_report'}
+
+
+def test_agent_result_carries_report_page_link_for_notification_center(db):
+    run = AgentRun(agent_name='morning_report', status='success', trace_id='man-morning_report-1790800000000')
+    db.add(run); db.flush()
+    event = agent_result(
+        db, run,
+        report_url='http://panwatch.local:8000/reports/abc',
+        report_subtitle='隔夜美股走强',
+    )
+    assert event.template_params == {
+        'agent_name': 'morning_report',
+        'subtitle': '隔夜美股走强',
+        'url': 'http://panwatch.local:8000/reports/abc',
+    }

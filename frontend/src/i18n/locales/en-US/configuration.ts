@@ -50,7 +50,8 @@ export const configuration = {
   "viewReport": "View report",
   "viewHit": "View hit",
   "viewAnnouncements": "View announcements",
-  "openDoc": "Open report page",
+  "reportPageLink": "Report page: {{url}}",
+  "viewReportLink": "View report: {{url}}",
   "viewConversation": "View conversation",
   "report": "Agent run result",
   "hit": "Price alert hit",
@@ -78,7 +79,7 @@ export const configuration = {
     "agent_completed": "The report is ready. View the run result.",
     "agent_failed": "Agent execution failed. View the run record.",
     "price_alert_hit": "{{market}}:{{symbol}} matched the rule at {{price}}.",
-    "announcement_digest": "{{total}} announcements on {{day}}, {{important}} important."
+    "announcement_digest": "{{total}} announcements · {{important}} important · {{routine}} routine"
   },
   "toasts": {
     "assistant_completed": "“{{title}}” completed",
@@ -360,7 +361,7 @@ export const configuration = {
     pageTitle: 'Agents',
     runStatuses: { running: 'Running', success: 'Succeeded', failed: 'Failed' },
     catalog: {
-      morning_report: { name: 'Morning report', description: 'Collects overnight global markets, news, and coal/aluminum industry updates before the open, generates an AI morning report, and pushes it via Bark' },
+      morning_report: { name: 'Morning report', description: 'Collects overnight global markets, news, and coal/aluminum/hog industry updates before the open, generates an AI morning report, and pushes it via Bark' },
       premarket_outlook: { name: 'Pre-market outlook', description: 'Independently assesses quotes, technical signals, and overnight news before the open' },
       intraday_monitor: { name: 'Intraday monitor', description: 'Monitors trading sessions in real time and uses AI to identify signals worth attention' },
       daily_report: { name: 'Closing review', description: 'Generates a daily closing report with a market review, stock-level analysis, and next-session watch items' },
