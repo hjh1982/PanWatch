@@ -174,6 +174,7 @@ def test_空数据不生成指标():
     }
     assert payload["as_of"] is None
     assert payload["sources"][0]["start"] is None
+    assert payload["sources"][1]["url"] == "https://zhujia.zhuwang.com.cn/"
 
 
 def test_曲线接口转发生猪分组(monkeypatch):

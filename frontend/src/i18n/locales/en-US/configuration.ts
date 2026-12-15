@@ -1504,6 +1504,11 @@ export const configuration = {
         quarterly: 'Quarterly',
         monthly: 'Monthly',
         daily: 'Daily',
+        realtime: 'Live',
+        livePriceTitle: 'Hogs (outer three-way) live price',
+        livePriceHint: 'China Pig Network · national average daily curve (past year)',
+        liveSeries: 'Hogs (outer three-way)',
+        dailyChange: 'vs prior day',
         sowTitle: 'Breeding sow inventory (10k head)',
         sowHint:
           'Quarter-end values; green band {{low}}–{{high}}, policy target {{normal}} (10k head)',

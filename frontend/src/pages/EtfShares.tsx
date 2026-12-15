@@ -6548,6 +6548,34 @@ function HogCycleDashboard({ data }: { data: MetricsPayload }) {
   const sources = data.sources ?? []
   const monthTick = (day: string) => day.slice(0, 7)
   const dayTick = (day: string) => day.slice(5)
+  const liveDates = daily?.dates ?? []
+  const liveHogValues = daily?.hog_price ?? []
+  const liveHogLatest = liveHogValues.length
+    ? liveHogValues[liveHogValues.length - 1]
+    : null
+  const liveHogPrev =
+    liveHogValues.length > 1 ? liveHogValues[liveHogValues.length - 2] : null
+  const liveHogDelta =
+    typeof liveHogLatest === 'number' && typeof liveHogPrev === 'number'
+      ? liveHogLatest - liveHogPrev
+      : null
+  const liveHogPct =
+    typeof liveHogDelta === 'number' && typeof liveHogPrev === 'number' && liveHogPrev
+      ? (liveHogDelta / liveHogPrev) * 100
+      : null
+  const liveHogSeries: ChartSeries[] = liveHogValues.some(
+    (value) => typeof value === 'number',
+  )
+    ? [
+        {
+          code: 'hog_price_live',
+          name: t('etfShares.hogCycle.charts.liveSeries'),
+          color: HOG_PRICE_COLOR,
+          values: liveHogValues,
+          filled: true,
+        },
+      ]
+    : []
 
   return (
     <div className="space-y-4">
@@ -6651,6 +6679,55 @@ function HogCycleDashboard({ data }: { data: MetricsPayload }) {
           </div>
         )}
       </section>
+
+      {liveHogSeries.length > 0 && (
+        <section className="card overflow-hidden">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-4 py-2.5">
+            <span
+              className="h-4 w-1 rounded"
+              style={{ backgroundColor: HOG_PRICE_COLOR }}
+            />
+            <h2 className="text-[13px] font-semibold">
+              {t('etfShares.hogCycle.charts.livePriceTitle')}
+            </h2>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {t('etfShares.hogCycle.charts.realtime')}
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {t('etfShares.hogCycle.charts.livePriceHint')}
+            </span>
+            {typeof liveHogLatest === 'number' && (
+              <span className="ml-auto flex flex-wrap items-baseline gap-x-1.5 font-mono text-[11px] text-muted-foreground">
+                <span className="text-[15px] font-bold text-foreground">
+                  {formatValue(liveHogLatest, 2)}
+                </span>
+                <span>{t('etfShares.hogCycle.units.price')}</span>
+                <span className={marketSignTextClass(liveHogDelta)}>
+                  {formatDelta(liveHogDelta, 2)} ({formatPercent(liveHogPct)})
+                </span>
+                {liveDates.length > 0 && <span>{liveDates[liveDates.length - 1]}</span>}
+              </span>
+            )}
+          </div>
+          <div className="px-2 pb-2 pt-3 md:px-4">
+            <div className="mb-2 flex justify-end px-1">
+              <ChartLegend items={liveHogSeries} />
+            </div>
+            <ShareChart
+              dates={liveDates}
+              series={liveHogSeries}
+              emptyText={t('etfShares.hogCycle.charts.empty')}
+              unitLabel={t('etfShares.hogCycle.charts.yUnitPrice')}
+              ariaLabel={t('etfShares.hogCycle.charts.livePriceTitle')}
+              labelByName
+              valueUnit={t('etfShares.hogCycle.units.price')}
+              valueDigits={2}
+              sortTooltip={false}
+              xTickFormat={dayTick}
+            />
+          </div>
+        </section>
+      )}
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-4 py-2.5">

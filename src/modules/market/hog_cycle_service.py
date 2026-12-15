@@ -3,8 +3,8 @@
 农业农村部生猪专题的月度页面按「年/月」分页归档，页面内以表格给出当月的
 能繁母猪存栏、生猪存栏（季度末值）、定点屠宰量、二元母猪/仔猪/生猪出场价等
 指标；2021 年以来的页面全部可访问。中国养猪网提供最近约一年的外三元生猪、
-玉米、豆粕日度均价，用于计算猪粮比。两处数据按日期合并：月度系列覆盖 2021
-年至今，日度系列覆盖最近一年。
+玉米、豆粕日度均价（「实时」图表口径），用于展示外三元价格曲线并计算猪粮比。
+两处数据按日期合并：月度系列覆盖 2021 年至今，日度系列覆盖最近一年。
 """
 
 from __future__ import annotations
@@ -395,9 +395,9 @@ def build_payload(
         },
         {
             "id": "zhujia",
-            "name": "中国养猪网 · 生猪与饲料日度价格",
-            "url": "https://www.yangzhu.vip/",
-            "cadence": "日度",
+            "name": "中国养猪网 · 外三元实时价格与日度价格",
+            "url": "https://zhujia.zhuwang.com.cn/",
+            "cadence": "实时 / 日度",
             "start": ratio_dates[0] if ratio_dates else None,
             "latest": ratio_dates[-1] if ratio_dates else None,
         },
@@ -406,7 +406,7 @@ def build_payload(
     return {
         "group": group.id,
         "group_label": group.label,
-        "scope": "能繁母猪存栏、生猪价格与猪粮比：农业农村部月度/季度数据（2021 年起）+ 中国养猪网日度价格",
+        "scope": "能繁母猪存栏、生猪价格与猪粮比：农业农村部月度/季度数据（2021 年起）+ 中国养猪网日度与实时价格",
         "unit": "万头 / 元/公斤 / :1",
         "as_of": as_of,
         "dates": dates,
