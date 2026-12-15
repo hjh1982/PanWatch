@@ -10,7 +10,7 @@
 可选 --judge：对 chat 用例的答案追加 LLM-as-judge 语义评分
 （需 EVAL_JUDGE_BASE_URL / EVAL_JUDGE_API_KEY / EVAL_JUDGE_MODEL）。
 
-门禁用法：prompts/*.txt 或工具 schema 变更时跑本脚本；
+门禁用法：Agent 提示词或工具 schema 变更时跑本脚本；
 通过率低于阈值（EVAL_PASS_THRESHOLD，默认 0.9）时退出码非 0，阻断提交。
 
 示例：

@@ -257,7 +257,7 @@ def test_refresh_statistics_closes_session(monkeypatch):
 
 
 def test_build_prompt_contains_all_sections():
-    """Prompt 包含全部数据分区，系统提示词来自模板文件。"""
+    """Prompt 包含全部数据分区，系统提示词内置于代码。"""
     system, user = mr.MorningReportAgent().build_prompt(_sample_data(), _context())
     assert "A股盘前策略分析师" in system
     for section in ["隔夜美股", "商品", "汇率与利率", "亚太早盘", "国内快讯", "A股昨日", "动力煤", "电解铝", "生猪"]:

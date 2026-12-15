@@ -14,6 +14,7 @@ from src.platform.persistence.models import (
     AgentRun, AssistantContextExport, AssistantTaskRun, ChatConversation, NotificationEvent, NotificationReceipt,
     PriceAlertHit,
 )
+from src.modules.research.orchestration.models import ResearchRun
 
 RECIPIENT = 'installation:default'
 
@@ -192,7 +193,6 @@ class NotificationService:
             job = self.db.get(AssistantContextExport, int(event.subject_id))
             return dict(kind='assistant_export', export_id=job.id, conversation_id=job.conversation_id)
         if event.subject_kind == 'agent_run':
-            from src.modules.research.orchestration.models import ResearchRun
             run = self.db.get(AgentRun, int(event.subject_id))
             research = self.db.query(ResearchRun).filter(
                 ResearchRun.trace_id == run.trace_id, ResearchRun.agent_name == run.agent_name
