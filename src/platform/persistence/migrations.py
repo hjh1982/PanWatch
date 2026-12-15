@@ -6,6 +6,7 @@ import hashlib
 import inspect
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -2171,13 +2172,317 @@ def _m136_paper_trading_settlement(conn: Connection) -> None:
     # outstanding proceeds from historical trades or rewrite realized P&L.
 
 
-def _m138_coal_monthly_points(conn: Connection) -> None:
+def _m137_stock_asset_type(conn: Connection) -> None:
+    _add_column_if_missing(
+        conn, "stocks", "asset_type",
+        "ALTER TABLE stocks ADD COLUMN asset_type TEXT NOT NULL DEFAULT 'stock'",
+    )
+    if _has_table(conn, "stocks"):
+        conn.execute(text("UPDATE stocks SET asset_type = 'etf' WHERE UPPER(name) LIKE '%ETF%'"))
+
+
+def _m138_investment_research(conn: Connection) -> None:
+    # Freeze this migration's schema without importing mutable business models.
+    statements = (
+        """CREATE TABLE IF NOT EXISTS research_runs (
+            id VARCHAR NOT NULL PRIMARY KEY,
+            trace_id VARCHAR NOT NULL,
+            agent_name VARCHAR NOT NULL,
+            scope_hash VARCHAR NOT NULL,
+            engine VARCHAR NOT NULL,
+            as_of VARCHAR NOT NULL,
+            status VARCHAR NOT NULL,
+            payload JSON,
+            progress JSON,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            finished_at DATETIME
+        )""",
+        "CREATE INDEX IF NOT EXISTS ix_research_runs_trace_id ON research_runs (trace_id)",
+        """CREATE TABLE IF NOT EXISTS research_artifacts (
+            run_id VARCHAR NOT NULL,
+            artifact_id VARCHAR NOT NULL,
+            payload JSON NOT NULL,
+            PRIMARY KEY (run_id, artifact_id)
+        )""",
+        """CREATE TABLE IF NOT EXISTS research_deliveries (
+            run_id VARCHAR NOT NULL PRIMARY KEY,
+            payload_hash VARCHAR NOT NULL,
+            payload JSON NOT NULL,
+            status VARCHAR NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS research_notification_outbox (
+            run_id VARCHAR NOT NULL,
+            channel_key VARCHAR NOT NULL,
+            status VARCHAR NOT NULL,
+            policy_scope VARCHAR NOT NULL,
+            ttl_minutes INTEGER NOT NULL,
+            error VARCHAR,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (run_id, channel_key)
+        )""",
+    )
+    for statement in statements:
+        conn.execute(text(statement))
+
+
+def _m139_retire_session_legacy(conn: Connection) -> None:
+    """Preserve settings/data while promoting all three session agents to graph execution."""
+    if not _has_table(conn, "agent_configs"):
+        return
+    rows = conn.execute(text("SELECT id, name, config FROM agent_configs WHERE name IN ('daily_report', 'premarket_outlook', 'intraday_monitor')")).fetchall()
+    for identity, name, value in rows:
+        config = json.loads(value) if isinstance(value, str) else dict(value or {})
+        graph = dict(config.get("research_graph") or {})
+        graph["engine"] = "langgraph"
+        config["research_graph"] = graph
+        conn.execute(text("UPDATE agent_configs SET config=:config WHERE id=:id"),
+                     {"id": identity, "config": json.dumps(config, ensure_ascii=False)})
+
+
+def _m140_research_run_leases(conn: Connection) -> None:
+    for name, declaration in (("lease_owner", "VARCHAR"), ("lease_until", "FLOAT")):
+        _add_column_if_missing(conn, "research_runs", name, f"ALTER TABLE research_runs ADD COLUMN {name} {declaration}")
+
+
+def _m141_mobile_device_pairing(conn: Connection) -> None:
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS mobile_installations (
+            id INTEGER NOT NULL PRIMARY KEY,
+            instance_id VARCHAR NOT NULL
+        )
+    """))
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS mobile_pairings (
+            id VARCHAR NOT NULL PRIMARY KEY,
+            origin VARCHAR NOT NULL,
+            challenge_hash VARCHAR NOT NULL,
+            claim_hash VARCHAR,
+            verification_code VARCHAR,
+            device_name VARCHAR,
+            platform VARCHAR,
+            status VARCHAR NOT NULL,
+            expires_at INTEGER NOT NULL
+        )
+    """))
+    conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_mobile_pairings_expires_at
+        ON mobile_pairings (expires_at)
+    """))
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS mobile_devices (
+            id VARCHAR NOT NULL PRIMARY KEY,
+            name VARCHAR NOT NULL,
+            platform VARCHAR NOT NULL,
+            token_hash VARCHAR NOT NULL UNIQUE,
+            scope VARCHAR NOT NULL,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            revoked_at INTEGER
+        )
+    """))
+
+
+def _m142_mobile_device_renewal(conn: Connection) -> None:
+    _add_column_if_missing(
+        conn, "mobile_pairings", "renewable",
+        "ALTER TABLE mobile_pairings ADD COLUMN renewable BOOLEAN NOT NULL DEFAULT 0",
+    )
+    for name, declaration in (
+        ("origin", "VARCHAR"),
+        ("access_expires_at", "INTEGER"),
+        ("refresh_token_hash", "VARCHAR"),
+        ("previous_refresh_hash", "VARCHAR"),
+        ("refresh_request_hash", "VARCHAR"),
+        ("refresh_replay_until", "INTEGER"),
+    ):
+        _add_column_if_missing(conn, "mobile_devices", name, f"ALTER TABLE mobile_devices ADD COLUMN {name} {declaration}")
+    conn.execute(text("""
+        CREATE UNIQUE INDEX IF NOT EXISTS ix_mobile_devices_refresh_token_hash
+        ON mobile_devices (refresh_token_hash)
+    """))
+    conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_mobile_devices_previous_refresh_hash
+        ON mobile_devices (previous_refresh_hash)
+    """))
+
+
+def _m143_mobile_price_alerts(conn: Connection) -> None:
+    _add_column_if_missing(
+        conn, "mobile_pairings", "manage_alerts",
+        "ALTER TABLE mobile_pairings ADD COLUMN manage_alerts BOOLEAN NOT NULL DEFAULT 0",
+    )
+    _add_column_if_missing(
+        conn, "price_alert_rules", "mobile_request_id",
+        "ALTER TABLE price_alert_rules ADD COLUMN mobile_request_id VARCHAR",
+    )
+    conn.execute(text("""
+        CREATE UNIQUE INDEX IF NOT EXISTS ix_price_alert_rules_mobile_request_id
+        ON price_alert_rules (mobile_request_id)
+    """))
+
+
+def _m144_mobile_push_routes(conn: Connection) -> None:
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS mobile_push_routes (
+            id VARCHAR NOT NULL PRIMARY KEY,
+            device_id VARCHAR NOT NULL REFERENCES mobile_devices (id),
+            instance_id VARCHAR NOT NULL,
+            gateway_route_id VARCHAR,
+            submit_token VARCHAR,
+            retired_at INTEGER,
+            withdraw_after INTEGER,
+            withdraw_attempts INTEGER NOT NULL
+        )
+    """))
+    conn.execute(text("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_mobile_push_active_device
+        ON mobile_push_routes (device_id) WHERE retired_at IS NULL
+    """))
+    conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_mobile_push_routes_withdraw_after
+        ON mobile_push_routes (withdraw_after)
+    """))
+    _add_column_if_missing(
+        conn, "price_alert_deliveries", "mobile_push_route_id",
+        "ALTER TABLE price_alert_deliveries ADD COLUMN mobile_push_route_id VARCHAR",
+    )
+    conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_price_alert_deliveries_mobile_push_route_id
+        ON price_alert_deliveries (mobile_push_route_id)
+    """))
+
+
+def _m145_mobile_device_diagnostics(conn: Connection) -> None:
+    _add_column_if_missing(
+        conn, "mobile_pairings", "read_diagnostics",
+        "ALTER TABLE mobile_pairings ADD COLUMN read_diagnostics BOOLEAN NOT NULL DEFAULT 0",
+    )
+
+
+def _m146_mobile_watchlist_add(conn: Connection) -> None:
+    _add_column_if_missing(
+        conn, "mobile_pairings", "manage_watchlist",
+        "ALTER TABLE mobile_pairings ADD COLUMN manage_watchlist BOOLEAN NOT NULL DEFAULT 0",
+    )
+
+
+def _m147_mobile_fact_tasks(conn: Connection) -> None:
+    from src.platform.persistence.models import MobileFactTask
+
+    MobileFactTask.__table__.create(conn, checkfirst=True)
+
+
+def _m148_mobile_push_test_minute(conn: Connection) -> None:
+    _add_column_if_missing(
+        conn, "mobile_push_routes", "test_minute",
+        "ALTER TABLE mobile_push_routes ADD COLUMN test_minute INTEGER",
+    )
+
+
+def _m149_mobile_assistant_conversations(conn: Connection) -> None:
+    from src.platform.persistence.models import MobileAssistantConversation, MobileAssistantTurn
+
+    MobileAssistantConversation.__table__.create(conn, checkfirst=True)
+    MobileAssistantTurn.__table__.create(conn, checkfirst=True)
+
+
+def _m150_mobile_assistant_approvals(conn: Connection) -> None:
+    from src.platform.persistence.models import MobileAssistantApproval
+
+    MobileAssistantApproval.__table__.create(conn, checkfirst=True)
+
+
+_REAL_AFFINITY_COLUMN_TYPES = frozenset(
+    {"FLOAT", "REAL", "DOUBLE", "DOUBLE PRECISION"}
+)
+
+
+def _m151_fractional_position_quantity(conn: Connection) -> None:
+    """把 positions.quantity 从 INTEGER 放宽为 FLOAT，支持小于 1 的持仓与 8 位小数。
+
+    SQLite 不能直接改列类型，按官方推荐流程重建表：按原 DDL 建同结构新表
+    （只把 quantity 换成 FLOAT）-> 复制数据 -> 校验行数 -> 删旧表 -> 改名 -> 复原索引。
+    整个过程在迁移事务内执行，任何一步失败都会回滚，不会留下半张表。
+    """
+    if not _has_table(conn, "positions"):
+        return
+
+    rows = conn.execute(text("PRAGMA table_info(positions)")).fetchall()
+    declared = ""
+    columns: list[str] = []
+    for row in rows:
+        name = str(row[1])
+        columns.append(name)
+        if name == "quantity":
+            declared = str(row[2] or "").strip().upper()
+    if declared in _REAL_AFFINITY_COLUMN_TYPES:
+        return  # 已经是浮点列，无需重建
+
+    table_row = conn.execute(
+        text("SELECT sql FROM sqlite_master WHERE type='table' AND name='positions'")
+    ).first()
+    if not table_row or not table_row[0]:
+        return
+    create_sql = str(table_row[0])
+
+    new_table = "positions__quantity_float"
+    new_sql = re.sub(
+        r"(?is)\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?['\"`\[]?positions['\"`\]]?",
+        f'CREATE TABLE "{new_table}"',
+        create_sql,
+        count=1,
+    )
+    new_sql, replaced = re.subn(
+        r"(?i)(['\"`\[]?quantity['\"`\]]?\s+)INTEGER\b",
+        r"\1FLOAT",
+        new_sql,
+        count=1,
+    )
+    if not replaced or new_sql == create_sql:
+        raise RuntimeError("positions 表结构无法识别，无法把 quantity 迁移为浮点列")
+
+    # 旧表上的显式索引在删表时会一并删除，先取出 DDL 以便重建。
+    index_rows = conn.execute(
+        text(
+            "SELECT name, sql FROM sqlite_master "
+            "WHERE type='index' AND tbl_name='positions' AND sql IS NOT NULL"
+        )
+    ).fetchall()
+
+    source_count = int(
+        conn.execute(text("SELECT COUNT(*) FROM positions")).scalar() or 0
+    )
+    conn.execute(text(new_sql))
+    column_list = ", ".join(f'"{name}"' for name in columns)
+    order_by = ' ORDER BY "id"' if "id" in columns else ""
+    conn.execute(
+        text(
+            f'INSERT INTO "{new_table}" ({column_list}) '
+            f'SELECT {column_list} FROM positions{order_by}'
+        )
+    )
+    copied_count = int(
+        conn.execute(text(f'SELECT COUNT(*) FROM "{new_table}"')).scalar() or 0
+    )
+    if copied_count != source_count:
+        raise RuntimeError(
+            f"positions 迁移后行数不一致（{copied_count} != {source_count}），已回滚"
+        )
+
+    conn.execute(text("DROP TABLE positions"))
+    conn.execute(text(f'ALTER TABLE "{new_table}" RENAME TO positions'))
+    for _name, index_sql in index_rows:
+        conn.execute(text(str(index_sql)))
+    logger.info("positions.quantity 已迁移为浮点列（保留 %s 行）", source_count)
+
+
+def _m152_coal_monthly_points(conn: Connection) -> None:
     from src.platform.persistence.models import CoalMonthlyPoint
 
     CoalMonthlyPoint.__table__.create(conn, checkfirst=True)
 
 
-def _m139_coal_monthly_power_profit(conn: Connection) -> None:
+def _m153_coal_monthly_power_profit(conn: Connection) -> None:
     _add_column_if_missing(
         conn,
         "coal_monthly_points",
@@ -2186,20 +2491,20 @@ def _m139_coal_monthly_power_profit(conn: Connection) -> None:
     )
 
 
-def _m140_announcement_records(conn: Connection) -> None:
+def _m154_announcement_records(conn: Connection) -> None:
     # 仅在旧库补建遗留表；启动时 init_announcements_db 会把它迁到独立库并删除。
     from src.modules.research.announcements.models import AnnouncementRecord
 
     AnnouncementRecord.__table__.create(conn, checkfirst=True)
 
 
-def _m141_dividend_watch_items(conn: Connection) -> None:
+def _m155_dividend_watch_items(conn: Connection) -> None:
     from src.platform.persistence.models import DividendWatchItem
 
     DividendWatchItem.__table__.create(conn, checkfirst=True)
 
 
-def _m142_dividend_watch_expiry_year(conn: Connection) -> None:
+def _m156_dividend_watch_expiry_year(conn: Connection) -> None:
     _add_column_if_missing(
         conn,
         "dividend_watch_items",
@@ -2208,7 +2513,7 @@ def _m142_dividend_watch_expiry_year(conn: Connection) -> None:
     )
 
 
-def _m143_drop_feishu_settings(conn: Connection) -> None:
+def _m157_drop_feishu_settings(conn: Connection) -> None:
     if not _has_table(conn, "app_settings"):
         return
     conn.execute(
@@ -2256,12 +2561,27 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(134, "remove_manual_feedback", _m134_remove_manual_feedback),
     Migration(135, "retire_unused_agents", _m135_retire_unused_agents),
     Migration(136, "paper_trading_settlement", _m136_paper_trading_settlement),
-    Migration(138, "coal_monthly_points", _m138_coal_monthly_points),
-    Migration(139, "coal_monthly_power_profit", _m139_coal_monthly_power_profit),
-    Migration(140, "announcement_records", _m140_announcement_records),
-    Migration(141, "dividend_watch_items", _m141_dividend_watch_items),
-    Migration(142, "dividend_watch_expiry_year", _m142_dividend_watch_expiry_year),
-    Migration(143, "drop_feishu_settings", _m143_drop_feishu_settings),
+    Migration(137, "stock_asset_type", _m137_stock_asset_type),
+    Migration(138, "investment_research_delivery", _m138_investment_research),
+    Migration(139, "retire_session_legacy", _m139_retire_session_legacy),
+    Migration(140, "research_run_leases", _m140_research_run_leases),
+    Migration(141, "mobile_device_pairing", _m141_mobile_device_pairing),
+    Migration(142, "mobile_device_renewal", _m142_mobile_device_renewal),
+    Migration(143, "mobile_price_alerts", _m143_mobile_price_alerts),
+    Migration(144, "mobile_push_routes", _m144_mobile_push_routes),
+    Migration(145, "mobile_device_diagnostics", _m145_mobile_device_diagnostics),
+    Migration(146, "mobile_watchlist_add", _m146_mobile_watchlist_add),
+    Migration(147, "mobile_fact_tasks", _m147_mobile_fact_tasks),
+    Migration(148, "mobile_push_test_minute", _m148_mobile_push_test_minute),
+    Migration(149, "mobile_assistant_conversations", _m149_mobile_assistant_conversations),
+    Migration(150, "mobile_assistant_reminder_approvals", _m150_mobile_assistant_approvals),
+    Migration(151, "fractional_position_quantity", _m151_fractional_position_quantity),
+    Migration(152, "coal_monthly_points", _m152_coal_monthly_points),
+    Migration(153, "coal_monthly_power_profit", _m153_coal_monthly_power_profit),
+    Migration(154, "announcement_records", _m154_announcement_records),
+    Migration(155, "dividend_watch_items", _m155_dividend_watch_items),
+    Migration(156, "dividend_watch_expiry_year", _m156_dividend_watch_expiry_year),
+    Migration(157, "drop_feishu_settings", _m157_drop_feishu_settings),
 )
 
 
@@ -2283,8 +2603,10 @@ LIMIT 1
 
 
 def has_pending_migrations(engine: Engine) -> bool:
-    with engine.begin() as conn:
-        _ensure_schema_table(conn)
+    with engine.connect() as conn:
+        # Detection must be read-only so backup precedes all schema writes.
+        if not conn.execute(text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")).first():
+            return True
         for m in MIGRATIONS:
             rec = _get_applied(conn, m.version)
             if not rec or rec[2] != 1 or rec[1] != m.checksum:

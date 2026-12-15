@@ -25,7 +25,7 @@ class PositionInfo:
     name: str
     market: MarketCode
     cost_price: float
-    quantity: int
+    quantity: float
     invested_amount: float | None = None
     trading_style: str = "swing"  # short: 短线, swing: 波段, long: 长线
 
@@ -209,15 +209,9 @@ class BaseAgent(ABC):
         """采集数据"""
         ...
 
-    @abstractmethod
     def build_prompt(self, data: dict, context: AgentContext) -> tuple[str, str]:
-        """
-        构建 prompt。
-
-        Returns:
-            (system_prompt, user_content)
-        """
-        ...
+        """Single-prompt agents override this; session agents use graph role prompts."""
+        raise NotImplementedError("This agent uses graph role prompts")
 
     async def analyze(self, context: AgentContext, data: dict) -> AnalysisResult:
         """调用 AI 分析"""

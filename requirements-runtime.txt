@@ -27,8 +27,8 @@ xhtml2pdf>=0.2.17
 
 # 深度分析 — TradingAgents（多 Agent 投资决策框架，可选依赖，默认不安装）。
 # 它是 git+ 依赖，安装/构建时会联网 clone GitHub；Docker 构建与常规部署不拉取。
-# 需要时手动安装（锁定 v0.5.0）：
-#   pip install "tradingagents @ git+https://github.com/TauricResearch/TradingAgents.git@v0.5.0"
+# 锁定官方 v0.7.1 release tag（Python >=3.11），需要时手动安装：
+#   pip install "tradingagents @ git+https://github.com/TauricResearch/TradingAgents.git@v0.7.1"
 # 未安装时「TradingAgents 深度分析」Agent 会提示不可用，其余功能不受影响。
 
 # 本仓内独立行情数据包(editable 本地安装;发 PyPI 前不占外部依赖)
@@ -42,6 +42,9 @@ xhtml2pdf>=0.2.17
 
 # 可选的工具检索插件；PanWatch 默认启用 shadow 模式。
 -e ./packages/pan-agent-tool-research
+
+# Bounded multi-agent investment research; model/data/delivery adapters stay in the host.
+-e ./packages/pan-investment-research
 
 # OpenTelemetry 导出为「可选依赖组」,不在主依赖内(默认关闭,未装即 no-op)。
 # 需要把 trace 导出到 Jaeger/Tempo/Langfuse 时:pip install -r requirements-otel.txt

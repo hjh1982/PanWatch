@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { localizeAgentDescription, localizeAgentName } from '@/i18n/agent-labels'
 import { getCurrentLocale } from '@/i18n'
 import { browserTimezone } from '@panwatch/base-ui'
+import ResearchConfigDialog from '@/components/ResearchConfigDialog'
 
 interface AgentConfig {
   id: number
@@ -185,6 +186,7 @@ export default function AgentsPage() {
   const [scheduleDialogAgent, setScheduleDialogAgent] = useState<AgentConfig | null>(null)
   // TradingAgents 深度配置弹窗(双模型 / 预算 / 超时 / 模拟盘对接)
   const [taConfigAgent, setTaConfigAgent] = useState<AgentConfig | null>(null)
+  const [researchAgent, setResearchAgent] = useState<AgentConfig | null>(null)
   const [taConfigForm, setTaConfigForm] = useState<Record<string, unknown>>({})
   const [scheduleConfig, setScheduleConfig] = useState<ScheduleConfig>({ type: 'daily', time: '15:30' })
   const [schedulePreview, setSchedulePreview] = useState<SchedulePreview | { error: string } | null>(null)
@@ -567,7 +569,7 @@ export default function AgentsPage() {
                       <Badge variant="secondary" className="text-[10px]">{modeLabel}</Badge>
                       <button
                         type="button"
-                        onClick={() => openBindDialog(agent)}
+                        data-tour="agent-binding" onClick={() => openBindDialog(agent)}
                         className={`max-w-[320px] truncate px-2 py-0.5 rounded-md border text-[11px] transition-colors ${
                           boundStocks.length > 0
                             ? 'bg-primary/12 border-primary/35 text-primary hover:bg-primary/18'
@@ -583,7 +585,7 @@ export default function AgentsPage() {
                     {/* 执行周期 - 可点击编辑 */}
                     <div className="flex items-center gap-2.5 mt-3.5 ml-[22px] flex-wrap">
                       <button
-                        onClick={() => openScheduleDialog(agent)}
+                        data-tour="agent-schedule" onClick={() => openScheduleDialog(agent)}
                         className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-accent/50 hover:bg-accent transition-colors"
                       >
                         <Clock className="w-3.5 h-3.5 text-muted-foreground" />
@@ -600,6 +602,9 @@ export default function AgentsPage() {
                         <span className="text-[12px]">{configT('deepConfig')}</span>
                         </button>
                       )}
+                      {['daily_report', 'premarket_outlook', 'intraday_monitor'].includes(agent.name) && <Button variant="ghost" size="sm" onClick={() => setResearchAgent(agent)}>
+                        <Settings2 className="h-3.5 w-3.5" />{configT('research.title')}
+                      </Button>}
                     </div>
 
                     {/* 未来触发时间（按调度时区） */}
@@ -765,7 +770,7 @@ export default function AgentsPage() {
 
       {/* 调度设置弹窗 */}
       <Dialog open={!!scheduleDialogAgent} onOpenChange={open => !open && setScheduleDialogAgent(null)}>
-        <DialogContent>
+        <DialogContent data-tour="agent-schedule-dialog"><div data-tour-instructions />
           <DialogHeader>
             <DialogTitle>{configT('schedule.title')}</DialogTitle>
             <DialogDescription>{agentName(scheduleDialogAgent)}</DialogDescription>
@@ -884,7 +889,7 @@ export default function AgentsPage() {
       </Dialog>
 
       <Dialog open={!!bindDialogAgent} onOpenChange={(open) => !open && setBindDialogAgent(null)}>
-        <DialogContent>
+        <DialogContent data-tour="agent-binding-dialog"><div data-tour-instructions />
           <DialogHeader>
             <DialogTitle>
               {bindDialogAgent ? configT('binding.titleWithAgent', { agent: agentName(bindDialogAgent) }) : configT('binding.title')}
@@ -950,6 +955,7 @@ export default function AgentsPage() {
       </Dialog>
 
       {/* TradingAgents 深度配置弹窗 */}
+      <ResearchConfigDialog agent={researchAgent} onClose={() => setResearchAgent(null)} onSaved={() => { void load() }} />
       <Dialog open={!!taConfigAgent} onOpenChange={open => !open && setTaConfigAgent(null)}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>

@@ -3,6 +3,7 @@ import { navigation as zhNavigation } from '../zh-CN/navigation'
 
 export const navigation = {
   items: {
+    gettingStarted: 'Guide center',
     home: 'Home',
     portfolio: 'Portfolio',
     etfShares: 'Statistics',
@@ -15,6 +16,7 @@ export const navigation = {
     announcements: 'Announcements',
     history: 'History',
     dataSources: 'Data sources',
+    mcp: 'MCP',
     settings: 'Settings',
   },
 } as const satisfies TranslationShape<typeof zhNavigation>

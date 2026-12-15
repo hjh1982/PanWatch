@@ -8,24 +8,22 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.modules.administration.pat import SCOPE_MCP_READ, generate_pat
+from src.modules.administration.pat import generate_pat, normalize_pat_scopes
 from src.platform.persistence.database import get_db
-from src.platform.persistence.models import PersonalAccessToken
+from src.platform.persistence.models import MCPCallLog, PersonalAccessToken
 from src.web.errors import api_error
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_ALLOWED_SCOPES = {SCOPE_MCP_READ}
-
 
 class CreatePatBody(BaseModel):
     name: str = Field("", max_length=100)
-    scopes: list[str] | None = None  # 默认 ["mcp:read"]
+    scopes: list[str] | None = None  # 默认 ["mcp:read"]，可选 ["mcp:read", "mcp:write"]
     expires_in_days: int | None = Field(90, ge=1, le=3650)  # None = 永不过期
 
 
@@ -57,10 +55,10 @@ def _serialize(row: PersonalAccessToken) -> dict:
 @router.post("")
 def create_pat(body: CreatePatBody, db: Session = Depends(get_db)):
     """创建 PAT，返回明文令牌(仅此一次)。"""
-    scopes = body.scopes or [SCOPE_MCP_READ]
-    invalid = [s for s in scopes if s not in _ALLOWED_SCOPES]
-    if invalid:
-        raise api_error(400, "pat_scope_invalid", f"不支持的 scope: {invalid}")
+    try:
+        scopes = normalize_pat_scopes(body.scopes)
+    except ValueError as exc:
+        raise api_error(400, "pat_scope_invalid", str(exc)) from exc
 
     plaintext, token_hash, prefix = generate_pat()
     expires_at = None
@@ -94,6 +92,43 @@ def list_pats(db: Session = Depends(get_db)):
         .all()
     )
     return {"items": [_serialize(r) for r in rows]}
+
+
+@router.get("/mcp-logs")
+def list_mcp_logs(
+    limit: int = Query(30, ge=1, le=200),
+    status: str | None = Query(None),
+    tool_name: str | None = Query(None),
+    db: Session = Depends(get_db),
+):
+    """列出近期 MCP 调用审计记录（脱敏元数据，不含密钥或明文令牌）。"""
+    q = db.query(MCPCallLog)
+    if status in {"ok", "error"}:
+        q = q.filter(MCPCallLog.status == status)
+    if tool_name and tool_name.strip():
+        q = q.filter(MCPCallLog.tool_name == tool_name.strip())
+    total = q.count()
+    rows = q.order_by(MCPCallLog.called_at.desc(), MCPCallLog.id.desc()).limit(limit).all()
+    pat_ids = {r.pat_id for r in rows if r.pat_id is not None}
+    pat_names = (
+        {p.id: p.name for p in db.query(PersonalAccessToken).filter(PersonalAccessToken.id.in_(pat_ids)).all()}
+        if pat_ids
+        else {}
+    )
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": r.id, "pat_id": r.pat_id, "pat_prefix": r.pat_prefix,
+                "pat_name": pat_names.get(r.pat_id) if r.pat_id is not None else None,
+                "tool_name": r.tool_name, "status": r.status,
+                "error_message": r.error_message, "args_summary": r.args_summary,
+                "duration_ms": int(r.duration_ms or 0), "client_ip": r.client_ip,
+                "called_at": _iso(r.called_at),
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.delete("/{pat_id}")

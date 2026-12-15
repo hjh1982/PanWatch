@@ -1,12 +1,14 @@
 <h1 align="center">PanWatch — Self-hosted AI stock monitoring</h1>
 
 <p align="center">
-  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a>
 </p>
 
 <p align="center">
   Monitor A-shares, Hong Kong, and U.S. stocks, manage your portfolios, and research ideas with <a href="https://github.com/TauricResearch/TradingAgents">TradingAgents</a>. Self-host PanWatch with your preferred OpenAI-compatible provider or local models through Ollama.
 </p>
+
+> **PanWatch App beta** · [Join on iOS with TestFlight](https://testflight.apple.com/join/9Dn9fx7A) · [Sign up for Android closed testing](https://github.com/TNT-Likely/PanWatch/issues/307)
 
 <p align="center">
   <a href="#-feature-overview">Feature overview</a> · <a href="#core-features">Core features</a> · <a href="#quick-start">Quick start</a> · <a href="#reference">Reference</a> · <a href="#support-the-project">Support</a> · <a href="#contributing">Contributing</a>
@@ -33,6 +35,26 @@
 ![PanWatch TradingAgents deep-analysis demo](docs/screenshots/tradingagents-demo.gif)
 
 > 🧠 **Start from a portfolio holding → let a nine-agent TradingAgents research team analyze it → follow the bull/bear debate and risk review → receive a PM decision memo and the complete reasoning trail in your messaging app within 3–5 minutes.**
+
+<details open>
+<summary>❤️ Sponsors</summary>
+
+<a href="https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch"><img src="./docs/sponsors/modelflare_banner_en.png" alt="Modelflare" width="720"></a>
+
+Thanks to **Modelflare** for sponsoring this project! Full-capability, stable models without dilution, for low-cost access to global SOTA models. The site is operated by the US LLC entity Havenbyte LLC, supporting mainstream models such as GPT, Claude, Gemini, and Grok along with common compatibility protocols, plus 40+ image and video models, and compliant business cooperation with mainland China. The designated OpenAI group comes with a **65% / 75% / 85% daily cache-hit-rate guarantee**; a single top-up of **US$20 unlocks GPT at 0.015x**, and **US$50 unlocks Claude at 0.03x**. [**Sign up via the dedicated link**](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch)
+
+<table>
+  <tr>
+    <td><a href="https://88api.net/sign-up?aff=W38W"><img src="./docs/sponsors/88api-logo.png" alt="88API" width="120"></a></td>
+    <td><a href="https://88api.net/sign-up?aff=W38W"><b>88API Token Aggregation Platform</b></a><br><br>🧠 Access language and coding models including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and GLM;<br>🎨 Image models: GPT-Image, Gemini, Grok, and more;<br>🎬 Video models: Seedance, Veo, MiniMax H3, Kling, Grok, and more;<br>🎙️ Speech capabilities: Whisper, TTS, and more. From copywriting and image generation and editing to video generation and voiceovers.<br>🎁 New users receive trial credits upon registration to test model capabilities. Live customer support is available on the site!<br>👉 Operated by a registered Hong Kong company · Stable availability · Fully operational, full-capability service · No reduced model intelligence · Invoices available<br><br><a href="https://88api.net/sign-up?aff=W38W"><b>Register now →</b></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><img src="./docs/sponsors/laojuelv-logo.png" alt="老倔驴" width="120"></a></td>
+    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>老倔驴 · 免五低佣开户</b></a><br><br>聚合十多家券商优惠费率，已帮助千人开户：<br>✅ 股票最低万 0.6<br>✅ ETF 玩家喜爱的YH：ETF 万 0.5 免五<br>✅ 两融利率最低破 2%，还有ETF专项 2.78%50 W即可。<br>✅ QMT 最低 5 万门槛，还有miniqmt能开<br>✅ 最终都是持牌券商经理对接开户<br>先比费率再开户，不花冤枉钱，费率常年随时更新欢迎收藏。<br><br><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>查看优惠费率 →</b></a></td>
+  </tr>
+</table>
+
+</details>
 
 ## 📸 Feature Overview
 
@@ -61,14 +83,34 @@ The screenshots below use the English interface; Simplified Chinese is available
 
 | Capability | What you can do |
 |---|---|
-| **Portfolio** | Manage multiple brokerage accounts, track holdings and P&L, and set trading styles. |
+| **Portfolio** | Manage multiple brokerage accounts, track holdings and P&L, set trading styles, and record fractional quantities with up to 8 decimal places. |
 | **AI research** | Follow technical, sentiment, news, and fundamentals analysis through debate, risk review, and a portfolio-manager decision. |
 | **Scheduled agents** | Run pre-market, intraday, and closing workflows on eligible exchange trading days using your configured schedules. |
 | **Price alerts** | Combine conditions with AND/OR logic and configure cooldowns, daily limits, expiration, and notification channels. |
 | **Opportunities** | Review ranked candidates with entry levels, targets, and risk context. |
 | **Paper trading** | Simulate signal-based entries and exits, then track equity and performance. |
 | **Notifications** | Deliver reports and alerts through Telegram, WeCom, DingTalk, Feishu, Bark, or webhooks. |
+| **MCP & AI Agents** | Connect Claude Code, Cursor, OpenClaw, or Cherry Studio to `/mcp` with scoped PATs (`mcp:read` / `mcp:write`), built-in Prompts, audit logs, and an official Agent Skill. |
 | **Mobile** | Install the PWA on your home screen and use the same workspace on your phone. |
+
+Stock and listed ETF search, watchlists, holdings, price alerts, quotes and candlesticks share the same workflow across mainland China, Hong Kong and US markets. Search by code or name (for example, `510300`, `159915`, `02800` or `SPY`). The asset type is saved with each instrument; select **ETF** for funds whose provider name does not identify them as ETFs.
+
+ETF deep analysis uses fund-specific context and does not substitute company financial statements. Fund holdings, NAV, fees and tracking error are not yet supplied as structured data. Paper trading continues to use its existing market rules and cost model; ETF-specific T+0 exceptions and fee schedules are not modeled.
+
+## Connect AI Agents (MCP & Skill)
+
+Use PanWatch as a stateful personal investment backend for **Claude Code, Cursor, OpenClaw, Cherry Studio**, or any Streamable HTTP MCP client:
+
+```bash
+# 1. Create a PAT in the MCP page (/mcp-access) (read-only by default; opt in to mcp:write for alerts/holdings)
+claude mcp add --transport http panwatch http://localhost:8000/mcp \
+  --header "Authorization: Bearer pwmcp_YOUR_TOKEN"
+
+# 2. (Optional) Install the official PanWatch Agent Skill for freshness checks & preview-first workflows
+npx skills add TNT-Likely/PanWatch --skill panwatch
+```
+
+See the full [MCP & Agent Skill guide](docs/mcp.md) (19 read tools, 8 opt-in write tools, 4 built-in MCP Prompts, and client snippets).
 
 ## Quick Start
 
@@ -93,9 +135,10 @@ browser timezone. [Timezone policy](docs/timezones.md)
 <summary>Initial setup</summary>
 
 1. Open the web interface and create your login credentials.
-2. Go to **Settings → AI Services** and configure an OpenAI-compatible API, such as OpenAI, Zhipu AI, DeepSeek, or Ollama.
-3. Go to **Settings → Notification Channels** and add Telegram or another delivery channel.
-4. Go to **Portfolio → Add Stock**, add a symbol to your watchlist, and enable the relevant agents.
+2. The main tour opens on first sign-in and follows stocks, quotes, AI setup and a first analysis. Required steps cannot be skipped; you can pause and resume. Reopen it from the **Guide center**, which also offers opportunities, paper trading, assistant, daily tasks and data sources, each with saved progress and replay. Click highlighted controls directly. The main tour verifies saved actions or successful checks; exploration routes record instructions you acknowledge.
+3. In the main tour, configure a service in **Settings → AI Services**, set the default model, and test the connection before explicitly generating your first analysis. This action uses your model quota; its result stays on the page.
+4. Optionally create a price alert and test a notification channel. You can defer or resume the guide; progress survives browser changes and service restarts. A changed model or channel configuration needs a new successful test.
+5. Enable scheduled agents or explore TradingAgents after the basics work. These are configured separately from the first analysis.
 
 </details>
 
@@ -137,6 +180,25 @@ The image includes Playwright's system dependencies. Chromium's headless shell f
 If you do not need browser features such as screenshots, set `PLAYWRIGHT_SKIP_BROWSER_INSTALL=1` to skip this installation.
 
 </details>
+
+## Upgrade PanWatch for the mobile app
+
+The native app connects to your PanWatch server over HTTPS. Use [PanWatch 0.24.2](https://github.com/TNT-Likely/PanWatch/releases/tag/0.24.2) for the mobile notification inbox, account-level portfolio details and conversations grounded in your server’s data. [0.23.0](https://github.com/TNT-Likely/PanWatch/releases/tag/0.23.0) supports briefings, holdings metrics, price alerts and screening. Basic mobile connections are supported from [0.21.0](https://github.com/TNT-Likely/PanWatch/releases/tag/0.21.0).
+
+1. Back up your existing data mount and keep it mounted at `/app/data`.
+2. For Docker Compose, set the existing service image to `sunxiao0721/panwatch:0.24.2`, then run `docker compose pull panwatch` and `docker compose up -d panwatch`. For `docker run`, pull that image and recreate the container with your existing environment, ports, and data mount.
+3. Sign in on the web and confirm your holdings are present. In the app, recheck the same HTTPS address and sign in with your existing server credentials, or use the phone button to the left of the notification bell on the web to create and approve a new QR connection. Reconnect and grant the requested permissions to use newly available features.
+
+Mobile conversations use the web assistant’s model configuration. Choose the default model under **Settings → AI**.
+
+### Join the mobile beta
+
+- **iOS** · [Open the TestFlight invitation](https://testflight.apple.com/join/9Dn9fx7A) and install PanWatch.
+- **Android** · [Request access in the signup issue](https://github.com/TNT-Likely/PanWatch/issues/307). After your Google account is added within 24 hours, [opt in to the Google Play closed test](https://play.google.com/apps/testing/com.tntlikely.panwatch) with the same account and install PanWatch.
+
+On your upgraded server, select the phone button next to the notification bell, or open **Settings → Connect a phone**. Scan the new QR code with PanWatch, approve the connection on the web, and check that your holdings match.
+
+[Report a mobile beta issue](https://github.com/TNT-Likely/PanWatch/issues/new?template=mobile_beta_feedback.yml) with the platform, app and server versions, steps, and any error message. Remove QR codes, server addresses, credentials, and real holdings before posting.
 
 ## Reference
 
@@ -213,7 +275,7 @@ Select the brain icon beside a holding to start TradingAgents deep analysis. Fou
 <details>
 <summary>Local development</summary>
 
-**Requirements:** Python 3.10+ / Node.js 24.14.0 / pnpm 9.15.9
+**Requirements:** Python 3.11+ / Node.js 24.14.0 / pnpm 9.15.9
 
 ```bash
 # One-command development setup (recommended)

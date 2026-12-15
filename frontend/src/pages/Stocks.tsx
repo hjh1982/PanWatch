@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Plus, Trash2, Pencil, Search, X, TrendingUp, Bot, Play, RefreshCw, Wallet, PiggyBank, ArrowUpRight, ArrowDownRight, Building2, ChevronDown, ChevronRight, Cpu, Bell, Clock, Newspaper, ExternalLink, BarChart3, Brain, ScrollText } from 'lucide-react'
 import { fetchAPI, stocksApi, type AIService, type NotifyChannel } from '@panwatch/api'
 import { klinesApi } from '@panwatch/api/klines'
-import { useLocalStorage, formatDateTime } from '@/lib/utils'
+import { useLocalStorage } from '@/lib/utils'
 import {
   buildPortfolioStockKeys,
   loadPortfolioPageBackgroundData,
@@ -39,69 +39,13 @@ import type { PortfolioIntradayCurve } from '@panwatch/api'
 import { marketSignTextClass } from '@/lib/market-colors'
 import { calcFeePreview } from '@/lib/trade-fees'
 import { parseAssistantPortfolioTarget } from '@/lib/assistant-navigation'
+import { formatQuantity, parseQuantity } from '@/lib/position-quantity'
+import { useGuidedTour } from '@/components/onboarding/GuidedTour'
+import FirstAnalysis from '@/components/onboarding/FirstAnalysis'
 
-interface AgentResult {
-  success?: boolean
-  message?: string
-  title: string
-  content: string
-  should_alert: boolean
-  notified: boolean
-  skipped?: boolean
-}
-
-interface StockAgentInfo {
-  agent_name: string
-  display_name?: string
-  schedule: string
-  ai_model_id: number | null
-  notify_channel_ids: number[]
-}
-
-interface Stock {
-  id: number
-  symbol: string
-  name: string
-  market: string
-  sort_order?: number
-  agents: StockAgentInfo[]
-}
-
-interface Account {
-  id: number
-  name: string
-  available_funds: number
-  enabled: boolean
-  commission_rate: number
-  commission_min: number
-}
-
-
-interface AgentConfig {
-  name: string
-  display_name: string
-  description: string
-  enabled: boolean
-  schedule: string
-  execution_mode: string  // batch: 批量分析, single: 逐只分析
-}
-
-interface SchedulePreview {
-  schedule: string
-  timezone: string
-  next_runs: string[]
-}
-
-interface SearchResult {
-  symbol: string
-  name: string
-  market: string
-}
-
-interface QuoteRequestItem {
-  symbol: string
-  market: string
-}
+import type { AgentResult, StockAgentInfo, Stock, Account, AgentConfig, SchedulePreview, SearchResult, QuoteRequestItem, StockForm, AccountForm, PositionForm, PoolSuggestion, NewsItem, PriceAlertRuleSummary } from '@/components/portfolio/types'
+import { NewsDialog } from '@/components/portfolio/NewsDialog'
+import { useQuoteRefresh } from '@/hooks/useQuoteRefresh'
 
 interface FullScanHit {
   symbol: string
@@ -147,41 +91,6 @@ const KLINE_PATTERN_I18N: Record<string, string> = {
   '大阳线': 'patternBigBull',
   '大阴线': 'patternBigBear',
 }
-
-
-interface StockForm {
-  symbol: string
-  name: string
-  market: string
-}
-
-interface AccountForm {
-  name: string
-  available_funds: string
-  commission_rate_wan: string  // 佣金费率，单位：万分之（2.5 = 万2.5）
-  commission_min: string  // 最低佣金，0 表示无最低
-}
-
-interface PositionForm {
-  account_id: number
-  stock_id: number
-  cost_price: string
-  quantity: string
-  invested_amount: string
-  trading_style: string
-  // 动作：buy 买入 / sell 卖出 / adjust 仅修正
-  action: 'buy' | 'sell' | 'adjust'
-  trade_price: string
-  trade_quantity: string
-  fee: string
-  traded_at: string
-  note: string
-  // 搜索选中的股票信息（新增持仓时用）
-  stock_symbol: string
-  stock_name: string
-  stock_market: string
-}
-
 interface AccountTxn {
   id: number
   account_id: number
@@ -204,48 +113,9 @@ interface TxnSummary {
   total_fee: number
   realized_pnl: number
 }
-
-// 建议池中的建议（包含来源和时间信息）
-interface PoolSuggestion extends Omit<SuggestionInfo, 'should_alert'> {
-  id: number
-  stock_symbol: string
-  stock_market?: string
-  stock_name: string
-  action: string
-  action_label: string
-  signal: string
-  reason: string
-  agent_name: string
-  agent_label: string
-  created_at: string
-  expires_at: string | null
-  is_expired: boolean
-  prompt_context: string
-  ai_response: string
-  meta?: Record<string, any>
-  should_alert?: boolean
-}
-
-interface NewsItem {
-  source: string
-  source_label: string
-  external_id: string
-  title: string
-  content: string
-  publish_time: string
-  symbols: string[]
-  importance: number
-  url: string
-}
-
-interface PriceAlertRuleSummary {
-  stock_symbol: string
-  market: string
-  enabled: boolean
-}
-
-const emptyStockForm: StockForm = { symbol: '', name: '', market: 'CN' }
+const emptyStockForm: StockForm = { symbol: '', name: '', market: 'CN', asset_type: 'stock' }
 const emptyAccountForm: AccountForm = { name: '', available_funds: '0', commission_rate_wan: '2.5', commission_min: '5' }
+
 
 const buildQuoteItemsFrom = (stockList: Stock[], portfolio: PortfolioSummary | null): QuoteRequestItem[] => {
   const items: QuoteRequestItem[] = []
@@ -278,6 +148,8 @@ const toPriceAlertSummaryMap = (rows: PriceAlertRuleSummary[]): Record<string, {
 
 
 export default function StocksPage() {
+  const tour = useGuidedTour()
+  const tourQuoteBusy = useRef(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const { t } = useTranslation('configuration')
   const confirmAction = useConfirm()
@@ -322,13 +194,13 @@ export default function StocksPage() {
   const [autoRefresh, setAutoRefresh] = useLocalStorage('panwatch_stocks_autoRefresh', false)
   const [refreshInterval, setRefreshInterval] = useLocalStorage('panwatch_stocks_refreshInterval', 30)
   const [lastRefreshTime, setLastRefreshTime] = useState<Date | null>(null)
-  const refreshTimerRef = useRef<ReturnType<typeof setInterval>>()
 
   type ViewTab = 'positions' | 'watchlist'
-  const [viewTab, setViewTab] = useLocalStorage<ViewTab>('panwatch_stocks_viewTab', 'positions')
+  const [savedViewTab, setViewTab] = useLocalStorage<ViewTab>('panwatch_stocks_viewTab', 'positions')
   useEffect(() => {
-    if (viewTab !== 'positions' && viewTab !== 'watchlist') setViewTab('positions')
-  }, [viewTab, setViewTab])
+    if (savedViewTab !== 'positions' && savedViewTab !== 'watchlist') setViewTab('positions')
+  }, [savedViewTab, setViewTab])
+
 
   // 建议池建议（来自 /suggestions API）
   const [poolSuggestions, setPoolSuggestions] = useState<Record<string, PoolSuggestion>>({})
@@ -381,7 +253,8 @@ export default function StocksPage() {
 
   // Position form
   const [positionDialogOpen, setPositionDialogOpen] = useState(false)
-  const [positionForm, setPositionForm] = useState<PositionForm>({ account_id: 0, stock_id: 0, cost_price: '', quantity: '', invested_amount: '', trading_style: '', action: 'buy', trade_price: '', trade_quantity: '', fee: '', traded_at: '', note: '', stock_symbol: '', stock_name: '', stock_market: 'CN' })
+  const [positionForm, setPositionForm] = useState<PositionForm>({ account_id: 0, stock_id: 0, cost_price: '', quantity: '', invested_amount: '', trading_style: '', action: 'buy', trade_price: '', trade_quantity: '', fee: '', traded_at: '', note: '', stock_symbol: '', stock_name: '', stock_market: 'CN', stock_asset_type: 'stock' })
+
   const [editPositionId, setEditPositionId] = useState<number | null>(null)
 
   // 账户交易明细
@@ -421,6 +294,11 @@ export default function StocksPage() {
 
   // Stock list filter
   const [stockListFilter, setStockListFilter] = useState('')  // '' = 全部, 'CN' = A股, 'HK' = 港股, 'US' = 美股
+  const viewTab = tour?.active && ['stock', 'quote', 'analysis'].includes(tour.step || '') ? 'watchlist' : savedViewTab
+  useEffect(() => {
+    if (!tour?.active || !['stock', 'quote', 'analysis'].includes(tour.step || '')) return
+    setStockListFilter('')
+  }, [tour?.active, tour?.step])
   const [watchlistOnlyAlerts, setWatchlistOnlyAlerts] = useLocalStorage<boolean>('panwatch_watchlist_only_alerts', false)
 
   // Remove watchlist modal
@@ -603,7 +481,7 @@ export default function StocksPage() {
     }
   }, [refreshMarketStatus])
 
-  const refreshQuotes = useCallback(async (automatic = false) => {
+  const refreshQuotes = useCallback(async (automatic = false, signal?: AbortSignal) => {
     const statuses = marketStatusRef.current
     const items = buildQuoteItems().filter(item => !automatic ||
       !statuses.some(status => status.code === item.market) ||
@@ -612,8 +490,8 @@ export default function StocksPage() {
 
     setQuotesLoading(true)
     try {
-      const data = await requestQuotes(items)
-      if (data.length > 0) {
+      const data = await requestQuotes(items, signal)
+      if (!signal?.aborted && data.length > 0) {
         setQuotes(previous => ({ ...previous, ...toQuoteMap(data) }))
         setLastRefreshTime(new Date())
       }
@@ -882,7 +760,7 @@ export default function StocksPage() {
     let alive = true
     fetchAPI<FullScanState>('/klines/spinning-top-scan/status')
       .then(state => {
-        if (!alive) return
+        if (!alive || !Array.isArray(state?.hits)) return
         setFullScan(state)
         if (state.patterns?.length) setScanPatterns(state.patterns)
       })
@@ -895,7 +773,7 @@ export default function StocksPage() {
     const timer = setTimeout(async () => {
       try {
         const state = await fetchAPI<FullScanState>('/klines/spinning-top-scan/status')
-        setFullScan(state)
+        if (Array.isArray(state?.hits)) setFullScan(state)
       } catch {
         // 轮询失败静默，下一轮再试
       }
@@ -911,7 +789,7 @@ export default function StocksPage() {
         method: 'POST',
         body: JSON.stringify({ patterns: scanPatterns }),
       })
-      setFullScan(state)
+      if (Array.isArray(state?.hits)) setFullScan(state)
       setPatternFilter(null)
     } catch (e) {
       console.error('全A扫描启动失败:', e)
@@ -966,14 +844,19 @@ export default function StocksPage() {
 
   // Refresh quotes only (decoupled from portfolio and scans)
   const handleRefresh = useCallback(async () => {
-    void refreshKlines()
+    if (tourQuoteBusy.current) return
+    tourQuoteBusy.current = true
+    try {
+      await tour?.observeQuote()
+      void refreshKlines()
     await Promise.all([
       refreshMarketStatus(),
       refreshQuotes(),
       loadPoolSuggestions(),
       loadPriceAlertSummaries(),
     ])
-  }, [loadPoolSuggestions, loadPriceAlertSummaries, refreshKlines, refreshMarketStatus, refreshQuotes])
+    } finally { tourQuoteBusy.current = false }
+  }, [tour, loadPoolSuggestions, loadPriceAlertSummaries, refreshKlines, refreshMarketStatus, refreshQuotes])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1040,27 +923,7 @@ export default function StocksPage() {
     return () => { cancelled = true }
   }, [agentDialogStock, agents, schedulePreviewCache, schedulePreviewLoading])
 
-  // Auto-refresh timer
-  useEffect(() => {
-    if (autoRefresh) {
-      refreshQuotes(true)
-      refreshTimerRef.current = setInterval(() => {
-        refreshQuotes(true)
-      }, refreshInterval * 1000)
-    } else {
-      // Clear interval when disabled
-      if (refreshTimerRef.current) {
-        clearInterval(refreshTimerRef.current)
-        refreshTimerRef.current = undefined
-      }
-    }
-
-    return () => {
-      if (refreshTimerRef.current) {
-        clearInterval(refreshTimerRef.current)
-      }
-    }
-  }, [autoRefresh, refreshInterval, refreshQuotes])
+  useQuoteRefresh(autoRefresh, refreshInterval, refreshQuotes)
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -1117,7 +980,7 @@ export default function StocksPage() {
   }
 
   const selectStock = (item: SearchResult) => {
-    setStockForm({ symbol: item.symbol, name: item.name, market: item.market })
+    setStockForm({ symbol: item.symbol, name: item.name, market: item.market, asset_type: item.asset_type || 'stock' })
     setSearchQuery(`${item.symbol} ${item.name}`)
     setShowDropdown(false)
   }
@@ -1134,6 +997,7 @@ export default function StocksPage() {
       setShowStockForm(false)
       load()
       toast(stockT('stocksPage.messages.stockAdded'), 'success')
+      await tour?.selectStock(created.id)
     } catch (e) {
       toast(e instanceof Error ? e.message : stockT('stocksPage.messages.addStockFailed'), 'error')
     }
@@ -1259,10 +1123,10 @@ export default function StocksPage() {
         account_id: accountId,
         stock_id: position.stock_id,
         cost_price: position.cost_price.toString(),
-        quantity: position.quantity.toString(),
+        quantity: formatQuantity(position.quantity),
         invested_amount: position.invested_amount?.toString() || '',
         trading_style: position.trading_style || '',
-        action: 'buy',
+        action: 'adjust',
         trade_price: '',
         trade_quantity: '',
         fee: '',
@@ -1271,6 +1135,7 @@ export default function StocksPage() {
         stock_symbol: position.symbol,
         stock_name: position.name,
         stock_market: position.market,
+        stock_asset_type: position.asset_type || 'stock',
       })
       setEditPositionId(position.id)
     } else {
@@ -1290,6 +1155,7 @@ export default function StocksPage() {
         stock_symbol: '',
         stock_name: '',
         stock_market: 'CN',
+        stock_asset_type: 'stock',
       })
       setEditPositionId(null)
     }
@@ -1330,6 +1196,7 @@ export default function StocksPage() {
       stock_symbol: item.symbol,
       stock_name: item.name,
       stock_market: item.market,
+      stock_asset_type: existing?.asset_type || item.asset_type || 'stock',
     })
     setPositionSearchQuery(`${item.symbol} ${item.name}`)
     setShowPositionDropdown(false)
@@ -1349,6 +1216,7 @@ export default function StocksPage() {
               symbol: positionForm.stock_symbol,
               name: positionForm.stock_name,
               market: positionForm.stock_market,
+              asset_type: positionForm.stock_asset_type,
             })
           })
           stockId = newStock.id
@@ -1385,29 +1253,47 @@ export default function StocksPage() {
         }
       } else if (editPositionId) {
         // 仅修正信息
+        const quantity = parseQuantity(positionForm.quantity)
+        if (quantity === null) {
+          toast(stockT('stocksPage.messages.quantityInvalid'), 'error')
+          return
+        }
         payload = {
           action: 'adjust',
           cost_price: parseFloat(positionForm.cost_price),
-          quantity: parseInt(positionForm.quantity),
+          quantity,
           invested_amount: positionForm.invested_amount ? parseFloat(positionForm.invested_amount) : null,
           trading_style: positionForm.trading_style,
         }
       } else {
         // 新建持仓 = 第一笔买入
+        const quantity = parseQuantity(positionForm.trade_quantity)
+        if (quantity === null) {
+          toast(stockT('stocksPage.messages.quantityInvalid'), 'error')
+          return
+        }
         payload = {
           account_id: positionForm.account_id,
           stock_id: stockId,
           cost_price: parseFloat(positionForm.trade_price),
-          quantity: parseInt(positionForm.trade_quantity),
+          quantity,
           traded_at: positionForm.traded_at ? new Date(positionForm.traded_at) : null,
           note: positionForm.note || '',
           trading_style: positionForm.trading_style,
         }
+
       }
       if (editPositionId) {
         await fetchAPI(`/positions/${editPositionId}`, { method: 'PUT', body: JSON.stringify(payload) })
       } else {
         await fetchAPI('/positions', { method: 'POST', body: JSON.stringify(payload) })
+      }
+      const existingStock = stocks.find(stock => stock.id === stockId)
+      if (existingStock && (existingStock.asset_type || 'stock') !== positionForm.stock_asset_type) {
+        const updatedStock = await fetchAPI<Stock>(`/stocks/${stockId}`, {
+          method: 'PUT', body: JSON.stringify({ asset_type: positionForm.stock_asset_type }),
+        })
+        setStocks(previous => previous.map(stock => stock.id === stockId ? updatedStock : stock))
       }
       setPositionDialogOpen(false)
       if (createdStock) void loadNewStockSummary(createdStock)
@@ -1556,6 +1442,8 @@ export default function StocksPage() {
     const formatted = value.toFixed(4).replace(/\.?0+$/, '')
     return formatted
   }
+
+  const formatQuotePrice = (value: number, assetType?: 'stock' | 'etf', market?: string) => value.toFixed(assetType === 'etf' && market !== 'US' ? 3 : 2)
 
   // 获取股票的行情信息
   const getStockQuote = (quoteKey: string) => {
@@ -1741,6 +1629,7 @@ export default function StocksPage() {
 
   return (
     <div>
+      <FirstAnalysis />
       {/* Header */}
       <div className="flex flex-col gap-2 md:gap-3 mb-5 md:mb-6">
         <div className="flex items-center justify-between gap-2">
@@ -1776,26 +1665,26 @@ export default function StocksPage() {
               )}
             </div>
             {/* Buttons */}
-            <Button variant="secondary" onClick={handleRefresh} disabled={quotesLoading}>
+            <Button data-tour="refresh-quotes" variant="secondary" onClick={handleRefresh} disabled={quotesLoading || tour?.busy}>
               <RefreshCw className={`w-4 h-4 ${quotesLoading ? 'animate-spin' : ''}`} />
               {stockT('stocksPage.messages.refreshed')}
             </Button>
             <Button variant="secondary" onClick={() => openAccountDialog()}>
               <Building2 className="w-4 h-4" /> {stockT('stocksPage.messages.addAccount')}
             </Button>
-            <Button onClick={() => { setStockForm(emptyStockForm); setSearchQuery(''); setShowStockForm(true) }}>
+            <Button data-tour="add-stock" onClick={() => { setStockForm(emptyStockForm); setSearchQuery(''); setShowStockForm(true) }}>
               <Plus className="w-4 h-4" /> {stockT('stocksPage.messages.addStock')}
             </Button>
           </div>
           {/* Mobile buttons */}
           <div className="flex md:hidden items-center gap-1.5">
-            <Button variant="secondary" size="sm" className="h-8 w-8 p-0" onClick={handleRefresh} disabled={quotesLoading}>
+            <Button data-tour="refresh-quotes" aria-label={stockT('stocksPage.messages.refreshed')} variant="secondary" size="sm" className="h-8 w-8 p-0" onClick={handleRefresh} disabled={quotesLoading || tour?.busy}>
               <RefreshCw className={`w-4 h-4 ${quotesLoading ? 'animate-spin' : ''}`} />
             </Button>
             <Button variant="secondary" size="sm" className="h-8 w-8 p-0" onClick={() => openAccountDialog()}>
               <Building2 className="w-4 h-4" />
             </Button>
-            <Button size="sm" className="h-8 w-8 p-0" onClick={() => { setStockForm(emptyStockForm); setSearchQuery(''); setShowStockForm(true) }}>
+            <Button data-tour="add-stock" aria-label={stockT('stocksPage.messages.addStock')} size="sm" className="h-8 w-8 p-0" onClick={() => { setStockForm(emptyStockForm); setSearchQuery(''); setShowStockForm(true) }}>
               <Plus className="w-4 h-4" />
             </Button>
           </div>
@@ -2185,7 +2074,8 @@ export default function StocksPage() {
             <DialogTitle>{stockT('stocksPage.messages.addToWatchlistTitle')}</DialogTitle>
             <DialogDescription>{stockT('stocksPage.messages.addToWatchlistDescription')}</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleStockSubmit}>
+          <div data-tour-instructions />
+          <form data-tour="stock-form" onSubmit={handleStockSubmit}>
             <div className="relative" ref={dropdownRef}>
               <div className="flex items-center gap-2 mb-2">
                 <Label className="mb-0">{stockT('stocksPage.messages.searchStock')}</Label>
@@ -2234,14 +2124,14 @@ export default function StocksPage() {
                   value={searchQuery}
                   onChange={e => handleSearchInput(e.target.value)}
                   onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
-                  placeholder={stockT('stocksPage.messages.searchPlaceholder', { example: searchMarket === 'HK' ? '00700 or Tencent' : searchMarket === 'US' ? 'AAPL or Apple' : '600519 or Kweichow Moutai' })}
+                  placeholder={stockT('stocksPage.messages.searchPlaceholder', { example: searchMarket === 'HK' ? '00700 / 02800' : searchMarket === 'US' ? 'AAPL / SPY' : '600519 / 510300' })}
                   className="pl-10"
                   autoComplete="off"
                 />
                 {searching && <span className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />}
               </div>
               {showDropdown && (
-                <div className="absolute z-50 w-full mt-2 max-h-64 overflow-auto scrollbar card shadow-lg">
+                <div className="relative w-full mt-2 max-h-64 overflow-auto overscroll-contain scrollbar card shadow-lg">
                   {searchResults.map(item => (
                     <button
                       key={`${item.market}-${item.symbol}`}
@@ -2251,15 +2141,23 @@ export default function StocksPage() {
                     >
                       <span className="font-mono text-muted-foreground text-[12px] w-14">{item.symbol}</span>
                       <span className="flex-1 font-medium text-foreground">{item.name}</span>
+                      {item.asset_type === 'etf' && <Badge variant="secondary">{stockT('stocksPage.assetTypes.etf')}</Badge>}
                       <Badge variant="secondary">{marketLabel(item.market)}</Badge>
                     </button>
                   ))}
                 </div>
               )}
               {stockForm.symbol && (
-                <div className="mt-2.5 flex items-center gap-2">
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   <Badge><span className="font-mono">{stockForm.symbol}</span> {stockForm.name}</Badge>
                   <Badge variant="secondary">{marketLabel(stockForm.market)}</Badge>
+                  <Select value={stockForm.asset_type} onValueChange={value => setStockForm({ ...stockForm, asset_type: value as 'stock' | 'etf' })}>
+                    <SelectTrigger aria-label={stockT('stocksPage.assetTypes.label')} className="w-28 h-8"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="stock">{stockT('stocksPage.assetTypes.stock')}</SelectItem>
+                      <SelectItem value="etf">{stockT('stocksPage.assetTypes.etf')}</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               )}
             </div>
@@ -2340,7 +2238,8 @@ export default function StocksPage() {
                     <Button variant="ghost" size="icon" className="h-7 w-7 md:h-8 md:w-8" aria-label={stockT('stocksPage.messages.transactions')} onClick={() => openTxnDialog(account.id)}>
                       <ScrollText className="w-3 md:w-3.5 h-3 md:h-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 md:h-8 md:w-8" onClick={() => openPositionDialog(account.id)}>
+                    <Button variant="ghost" size="icon" className="h-7 w-7 md:h-8 md:w-8" onClick={() => openPositionDialog(account.id)} aria-label={stockT('stocksPage.messages.addPosition')}>
+
                       <Plus className="w-3 md:w-3.5 h-3 md:h-3.5" />
                     </Button>
                     <Button variant="ghost" size="icon" className="h-7 w-7 md:h-8 md:w-8" aria-label={stockT('stocksPage.messages.editAccount')} onClick={() => openAccountDialog(accounts.find(a => a.id === account.id))}>
@@ -2428,6 +2327,7 @@ export default function StocksPage() {
                                       onClick={() => openStockDetail(pos.symbol, pos.market, pos.name, true)}
                                     >
                                       {pos.name}
+                                      {pos.asset_type === 'etf' && <Badge variant="secondary" className="ml-1">{stockT('stocksPage.assetTypes.etf')}</Badge>}
                                     </button>
                                     {(() => {
                                       const { suggestion, kline } = getSuggestionForStock(pos.symbol, pos.market)
@@ -2446,13 +2346,13 @@ export default function StocksPage() {
                                     })()}
                                   </td>
                                   <td title={quoteHint(pos)} className={`px-4 py-2.5 text-right font-mono text-[12px] ${changeColor}`}>
-                                    {pos.current_price != null ? <span>{pos.current_price.toFixed(2)}{isForeign ? (pos.market === 'HK' ? ' HKD' : ' USD') : ''}</span> : '—'}
+                                    {pos.current_price != null ? <span>{formatQuotePrice(pos.current_price, pos.asset_type, pos.market)}{isForeign ? (pos.market === 'HK' ? ' HKD' : ' USD') : ''}</span> : '—'}
                                   </td>
                                   <td title={quoteHint(pos)} className={`px-4 py-2.5 text-right font-mono text-[12px] ${changeColor}`}>
                                     {pos.change_pct != null ? `${pos.change_pct >= 0 ? '+' : ''}${pos.change_pct.toFixed(2)}%` : '—'}
                                   </td>
                                   <td className="px-4 py-2.5 text-right font-mono text-[12px] text-muted-foreground">{formatPrice(pos.cost_price)}</td>
-                                  <td className="px-4 py-2.5 text-right font-mono text-[12px] text-muted-foreground">{pos.quantity}</td>
+                                  <td className="px-4 py-2.5 text-right font-mono text-[12px] text-muted-foreground">{formatQuantity(pos.quantity)}</td>
                                   <td className="px-4 py-2.5 text-right font-mono text-[12px] text-muted-foreground">
                                     {pos.market_value != null ? (
                                       <div className="flex flex-col items-end">
@@ -2597,6 +2497,7 @@ export default function StocksPage() {
                                     onClick={() => openStockDetail(pos.symbol, pos.market, pos.name, true)}
                                   >
                                     {pos.name}
+                                    {pos.asset_type === 'etf' && <Badge variant="secondary" className="ml-1">{stockT('stocksPage.assetTypes.etf')}</Badge>}
                                   </button>
                                   {pos.trading_style && (
                                     <span className={`shrink-0 text-[9px] px-1 py-0.5 rounded ${pos.trading_style === 'short' ? 'bg-rose-500/10 text-rose-600' : pos.trading_style === 'long' ? 'bg-blue-500/10 text-blue-600' : 'bg-amber-500/10 text-amber-600'}`}>
@@ -2605,7 +2506,7 @@ export default function StocksPage() {
                                   )}
                                 </div>
                                 <div title={quoteHint(pos)} className={`font-mono text-[13px] font-medium whitespace-nowrap shrink-0 ${changeColor}`}>
-                                  {pos.current_price?.toFixed(2) || '—'}
+                                  {pos.current_price != null ? formatQuotePrice(pos.current_price, pos.asset_type, pos.market) : '—'}
                                   <span className="text-[11px] ml-1">{pos.change_pct != null ? `${pos.change_pct >= 0 ? '+' : ''}${pos.change_pct.toFixed(2)}%` : '—'}</span>
                                 </div>
                               </div>
@@ -2633,7 +2534,7 @@ export default function StocksPage() {
                                 </div>
                                 <div className="min-w-0">
                                   <div className="text-[10px] text-muted-foreground">{stockT('stocksPage.messages.quantity')}</div>
-                                  <div className="font-mono text-foreground truncate" title={String(pos.quantity)}>{pos.quantity}</div>
+                                  <div className="font-mono text-foreground truncate" title={String(pos.quantity)}>{formatQuantity(pos.quantity)}</div>
                                 </div>
                                 <div className="min-w-0">
                                   <div className="text-[10px] text-muted-foreground">{stockT('stocksPage.messages.pnl')}</div>
@@ -2716,7 +2617,7 @@ export default function StocksPage() {
 
       {/* Watchlist */}
       {viewTab === 'watchlist' && (
-        <div className="card p-4">
+        <div data-tour="watchlist" className="card p-4">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[13px] font-semibold text-foreground">{stockT('stocksPage.messages.watchlist')}</h3>
             <div className="flex items-center gap-1">
@@ -2768,7 +2669,7 @@ export default function StocksPage() {
                 .filter(s => !stockListFilter || s.market === stockListFilter)
                 .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || a.id - b.id)
                 .filter(stock => {
-                  if (!watchlistOnlyAlerts) return true
+                  if (tour?.active || !watchlistOnlyAlerts) return true
                   const { suggestion } = getSuggestionForStock(stock.symbol, stock.market)
                   return !!suggestion?.should_alert
                 })
@@ -2779,6 +2680,10 @@ export default function StocksPage() {
                 return (
                   <div
                     key={stock.id}
+                    data-tour-stock={stock.id}
+                    role={tour?.active && tour.step === 'stock' ? 'button' : undefined}
+                    tabIndex={tour?.active && tour.step === 'stock' ? 0 : undefined}
+                    onKeyDown={e => { if (tour?.active && tour.step === 'stock' && ['Enter', ' '].includes(e.key)) { e.preventDefault(); void tour.selectStock(stock.id) } }}
                     draggable={stockListFilter === '' && !watchlistOnlyAlerts}
                     onDragStart={(e) => {
                       if (stockListFilter !== '' || watchlistOnlyAlerts) return
@@ -2808,6 +2713,7 @@ export default function StocksPage() {
                     className={`group rounded-xl border border-border/40 bg-background/30 hover:bg-accent/20 transition-colors p-3 cursor-pointer ${draggingWatchStockId === stock.id ? 'opacity-60' : ''}`}
                     onClick={() => {
                       if (isSuppressCardClick()) return
+                      if (tour?.active && tour.step === 'stock') { void tour.selectStock(stock.id); return }
                       setAgentDialogStock(stock)
                     }}
                   >
@@ -2819,21 +2725,22 @@ export default function StocksPage() {
                           </span>
                           <button
                             className="font-mono text-[12px] font-semibold text-foreground hover:text-primary"
-                            onClick={(e) => { e.stopPropagation(); openStockDetail(stock.symbol, stock.market, stock.name, false) }}
+                            onClick={(e) => { e.stopPropagation(); if (tour?.active && tour.step === 'stock') { void tour.selectStock(stock.id); return }; openStockDetail(stock.symbol, stock.market, stock.name, false) }}
                           >
                             {stock.symbol}
                           </button>
                           <button
                             className="text-[12px] text-muted-foreground truncate hover:text-primary"
-                            onClick={(e) => { e.stopPropagation(); openStockDetail(stock.symbol, stock.market, stock.name, false) }}
+                            onClick={(e) => { e.stopPropagation(); if (tour?.active && tour.step === 'stock') { void tour.selectStock(stock.id); return }; openStockDetail(stock.symbol, stock.market, stock.name, false) }}
                           >
                             {stock.name}
+                            {stock.asset_type === 'etf' && <Badge variant="secondary" className="ml-1">{stockT('stocksPage.assetTypes.etf')}</Badge>}
                           </button>
                         </div>
                       </div>
                       <div className="text-right">
                         <div title={quoteHint(quote || {})} className={`font-mono text-[14px] font-bold leading-tight ${changeColor}`}>
-                          {quote?.current_price != null ? quote.current_price.toFixed(2) : '--'}
+                          {quote?.current_price != null ? formatQuotePrice(quote.current_price, stock.asset_type, stock.market) : '--'}
                         </div>
                         <div className={`font-mono text-[11px] leading-tight ${changeColor}`}>
                           {quote?.change_pct != null ? `${quote.change_pct >= 0 ? '+' : ''}${quote.change_pct.toFixed(2)}%` : '--'}
@@ -3089,12 +2996,19 @@ export default function StocksPage() {
           </DialogHeader>
           <div className="space-y-4 mt-2">
             {editPositionId ? (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-accent/30">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-accent/30">
                 <span className={`text-[9px] px-1.5 py-0.5 rounded ${marketBadge(positionForm.stock_market).style}`}>
                   {marketBadge(positionForm.stock_market).label}
                 </span>
                 <span className="font-mono text-[12px] text-muted-foreground">{positionForm.stock_symbol}</span>
                 <span className="text-[13px] text-foreground">{positionForm.stock_name}</span>
+                <Select value={positionForm.stock_asset_type} onValueChange={value => setPositionForm({ ...positionForm, stock_asset_type: value as 'stock' | 'etf' })}>
+                  <SelectTrigger aria-label={stockT('stocksPage.assetTypes.label')} className="w-28 h-8 shrink-0"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="stock">{stockT('stocksPage.assetTypes.stock')}</SelectItem>
+                    <SelectItem value="etf">{stockT('stocksPage.assetTypes.etf')}</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             ) : (
               <div>
@@ -3147,18 +3061,26 @@ export default function StocksPage() {
                           </span>
                           <span className="font-mono text-muted-foreground text-[12px]">{item.symbol}</span>
                           <span className="flex-1 text-foreground">{item.name}</span>
+                          {item.asset_type === 'etf' && <Badge variant="secondary">{stockT('stocksPage.assetTypes.etf')}</Badge>}
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
                 {positionForm.stock_symbol && (
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span className={`text-[9px] px-1.5 py-0.5 rounded ${marketBadge(positionForm.stock_market).style}`}>
                       {marketBadge(positionForm.stock_market).label}
                     </span>
                     <span className="font-mono text-[12px] text-muted-foreground">{positionForm.stock_symbol}</span>
                     <span className="text-[13px] text-foreground">{positionForm.stock_name}</span>
+                    <Select value={positionForm.stock_asset_type} onValueChange={value => setPositionForm({ ...positionForm, stock_asset_type: value as 'stock' | 'etf' })}>
+                      <SelectTrigger aria-label={stockT('stocksPage.assetTypes.label')} className="w-28 h-8 shrink-0"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="stock">{stockT('stocksPage.assetTypes.stock')}</SelectItem>
+                        <SelectItem value="etf">{stockT('stocksPage.assetTypes.etf')}</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <button
                       type="button"
                       onClick={() => {
@@ -3207,7 +3129,7 @@ export default function StocksPage() {
                       onChange={e => setPositionForm({ ...positionForm, trade_quantity: e.target.value })}
                       placeholder="0"
                       className="font-mono"
-                      inputMode="numeric"
+                      inputMode="decimal"
                     />
                   </div>
                 </div>
@@ -3275,8 +3197,11 @@ export default function StocksPage() {
                       onChange={e => setPositionForm({ ...positionForm, quantity: e.target.value })}
                       placeholder="0"
                       className="font-mono"
-                      inputMode="numeric"
+                      inputMode="decimal"
                     />
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      {stockT('stocksPage.messages.quantityHint')}
+                    </p>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -3326,6 +3251,7 @@ export default function StocksPage() {
           </div>
         </DialogContent>
       </Dialog>
+
 
       {/* Account Transactions Dialog */}
       <Dialog open={!!txnDialogAccount} onOpenChange={open => { if (!open) setTxnDialogAccount(null) }}>
@@ -3610,147 +3536,9 @@ export default function StocksPage() {
         </DialogContent>
       </Dialog>
 
-      {/* 相关资讯弹窗 */}
-      <Dialog open={newsDialogOpen} onOpenChange={setNewsDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Newspaper className="w-5 h-5 text-blue-500" />
-              {stockT('stocksPage.messages.relatedNews')}
-            </DialogTitle>
-            <DialogDescription>
-              {newsDialogSymbol
-                ? stockT('stocksPage.messages.newsTitleForStock', { name: newsDialogSymbol })
-                : stockT('stocksPage.messages.newsTitleAll')
-              }
-            </DialogDescription>
-          </DialogHeader>
+      <NewsDialog open={newsDialogOpen} onOpenChange={setNewsDialogOpen} symbol={newsDialogSymbol}
+        onSymbolChange={setNewsDialogSymbol} loading={newsLoading} news={news} stocks={stocks} onLoad={loadNews} />
 
-          {/* 股票筛选器 */}
-          <div className="flex items-center gap-2 flex-wrap py-2 border-b">
-            <span className="text-[12px] text-muted-foreground">{stockT('stocksPage.messages.newsFilter')}</span>
-            <button
-              onClick={() => { setNewsDialogSymbol(''); loadNews() }}
-              className={`text-[11px] px-2.5 py-1 rounded-md transition-colors ${
-                !newsDialogSymbol
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-accent/50 text-muted-foreground hover:bg-accent'
-              }`}
-            >
-              {stockT('stocksPage.markets.all')}
-            </button>
-            {stocks.slice(0, 10).map(stock => (
-              <button
-                key={stock.symbol}
-                onClick={() => { setNewsDialogSymbol(stock.name); loadNews(stock.name) }}
-                className={`text-[11px] px-2.5 py-1 rounded-md transition-colors ${
-                  newsDialogSymbol === stock.name
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-accent/50 text-muted-foreground hover:bg-accent'
-                }`}
-              >
-                {stock.name}
-              </button>
-            ))}
-            {stocks.length > 10 && (
-              <span className="text-[10px] text-muted-foreground">+{stocks.length - 10}</span>
-            )}
-          </div>
-
-          {/* 新闻列表 */}
-          <div className="flex-1 overflow-y-auto min-h-0 py-2 scrollbar">
-            {newsLoading ? (
-              <div className="flex items-center justify-center py-12">
-                <span className="w-5 h-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-                <span className="ml-2 text-[13px] text-muted-foreground">{stockT('stocksPage.messages.loading')}</span>
-              </div>
-            ) : news.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground text-[13px]">
-                {stockT('stocksPage.messages.noAnalysis')}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {news.map((item, idx) => (
-                  <div
-                    key={`${item.source}-${item.external_id}-${idx}`}
-                    className="p-3 rounded-lg bg-accent/30 hover:bg-accent/50 transition-colors"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                            item.source === 'eastmoney' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' :
-                            item.source === 'eastmoney_news' ? 'bg-blue-500/10 text-blue-500' :
-                            'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          }`}>
-                            {item.source_label}
-                          </span>
-                          {item.importance >= 2 && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-500">
-                              {stockT('stocksPage.messages.announcement')}
-                            </span>
-                          )}
-                          <span className="text-[10px] text-muted-foreground">
-                            {formatDateTime(item.publish_time)}
-                          </span>
-                        </div>
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[13px] font-medium text-foreground hover:text-primary transition-colors block"
-                        >
-                          {item.title}
-                        </a>
-                        {item.symbols.length > 0 && (
-                          <div className="flex items-center gap-1.5 mt-2">
-                            {item.symbols.slice(0, 5).map(sym => {
-                              const stockInfo = stocks.find(s => s.symbol === sym)
-                              const stockName = stockInfo?.name || sym
-                              return (
-                                <button
-                                  key={sym}
-                                  onClick={() => { setNewsDialogSymbol(stockName); loadNews(stockName) }}
-                                  className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono hover:bg-primary/20 transition-colors"
-                                >
-                                  {stockName}
-                                </button>
-                              )
-                            })}
-                            {item.symbols.length > 5 && (
-                              <span className="text-[10px] text-muted-foreground">+{item.symbols.length - 5}</span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-shrink-0 p-1.5 rounded-md hover:bg-accent transition-colors"
-                        title={stockT('stocksPage.messages.viewOriginal')}
-                      >
-                        <ExternalLink className="w-4 h-4 text-muted-foreground" />
-                      </a>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 底部刷新按钮 */}
-          <div className="flex items-center justify-between pt-2 border-t">
-            <span className="text-[11px] text-muted-foreground">
-              {news.length} {stockT('stocksPage.messages.amountUnit')} {stockT('stocksPage.messages.stockNews')}
-            </span>
-            <Button variant="secondary" size="sm" onClick={() => loadNews(newsDialogSymbol || undefined)} disabled={newsLoading}>
-              <RefreshCw className={`w-3 h-3 ${newsLoading ? 'animate-spin' : ''}`} />
-              {stockT('stocksPage.messages.refreshed')}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

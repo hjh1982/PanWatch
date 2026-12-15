@@ -18,7 +18,6 @@ import {
 } from '@panwatch/api'
 import { Switch } from '@panwatch/base-ui/components/ui/switch'
 import { useTranslation } from 'react-i18next'
-import { Onboarding } from '@panwatch/biz-ui/components/onboarding'
 import Sparkline from '@/components/Sparkline'
 import EtfIndexRank from '@/components/EtfIndexRank'
 import MarketCloudMap from '@/components/MarketCloudMap'
@@ -199,7 +198,6 @@ export default function DashboardPage() {
   const dashboardT = t as unknown as (key: string, options?: Record<string, unknown>) => string
   const [loading, setLoading] = useState(true)
   const [holdingsLoading, setHoldingsLoading] = useState(true)
-  const [hasWatchlist, setHasWatchlist] = useState(false)
   const loadId = useRef(0)
   const benchLoadId = useRef(0)
   const [indices, setIndices] = useState<DashboardMarketIndex[]>([])
@@ -222,7 +220,6 @@ export default function DashboardPage() {
   const [portfolioSummary, setPortfolioSummary] = useState<DashboardPortfolioSummary | null>(null)
   const [marketStatus, setMarketStatus] = useState<DashboardMarketStatus[]>([])
   const [refreshedAt, setRefreshedAt] = useState<Date | null>(null)
-  const [showOnboarding, setShowOnboarding] = useState(false)
   const [modal, setModal] = useState<{ open: boolean; symbol: string; market: string; name: string; hasPosition: boolean }>({
     open: false,
     symbol: '',
@@ -249,7 +246,6 @@ export default function DashboardPage() {
 
     void publish(dashboardApi.indices(), setIndices)
     void publish(dashboardApi.commodities(), setCommodities)
-    void publish(dashboardApi.watchlist(), (value) => setHasWatchlist(value.length > 0))
     setMarketMapLoading(true)
     void discoveryApi.marketMap({ market: 'CN', limit: 400 })
       .then((value) => {
@@ -292,7 +288,6 @@ export default function DashboardPage() {
 
   useEffect(() => {
     load()
-    if (!localStorage.getItem('panwatch_onboarding_completed')) setShowOnboarding(true)
     return () => {
       loadId.current += 1
       benchLoadId.current += 1
@@ -311,11 +306,6 @@ export default function DashboardPage() {
     const timer = setInterval(trigger, 30_000)
     return () => clearInterval(timer)
   }, [autoRefresh, load])
-
-  const handleOnboardingComplete = () => {
-    localStorage.setItem('panwatch_onboarding_completed', 'true')
-    setShowOnboarding(false)
-  }
 
   const openStock = (symbol: string, market: string, name = '', hasPosition = false) =>
     setModal({ open: true, symbol, market: market || 'CN', name, hasPosition })
@@ -552,7 +542,6 @@ export default function DashboardPage() {
         )}
       </Suspense>
 
-      <Onboarding open={showOnboarding} onComplete={handleOnboardingComplete} hasStocks={hasWatchlist} />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { lazy } from 'react'
 export const pageLoaders = {
   login: () => import('@/pages/Login'),
   dashboard: () => import('@/pages/Dashboard'),
+  gettingStarted: () => import('@/pages/GettingStarted'),
   stocks: () => import('@/pages/Stocks'),
   etfShares: () => import('@/pages/EtfShares'),
   opportunities: () => import('@/pages/Opportunities'),
@@ -14,6 +15,7 @@ export const pageLoaders = {
   announcements: () => import('@/pages/Announcements'),
   history: () => import('@/pages/History'),
   dataSources: () => import('@/pages/DataSources'),
+  mcpAccess: () => import('@/pages/McpAccess'),
   settings: () => import('@/pages/Settings'),
   analysisDetail: () => import('@/pages/AnalysisDetail'),
 } as const
@@ -23,6 +25,7 @@ export type RouteKey = keyof typeof pageLoaders
 export const routePages = {
   LoginPage: lazy(pageLoaders.login),
   DashboardPage: lazy(pageLoaders.dashboard),
+  GettingStartedPage: lazy(pageLoaders.gettingStarted),
   StocksPage: lazy(pageLoaders.stocks),
   EtfSharesPage: lazy(pageLoaders.etfShares),
   OpportunitiesPage: lazy(pageLoaders.opportunities),
@@ -34,6 +37,7 @@ export const routePages = {
   AnnouncementsPage: lazy(pageLoaders.announcements),
   HistoryPage: lazy(pageLoaders.history),
   DataSourcesPage: lazy(pageLoaders.dataSources),
+  McpAccessPage: lazy(pageLoaders.mcpAccess),
   SettingsPage: lazy(pageLoaders.settings),
   AnalysisDetailPage: lazy(pageLoaders.analysisDetail),
 } as const
@@ -41,6 +45,7 @@ export const routePages = {
 const routeMatchers: Array<{ key: RouteKey; matches: (pathname: string) => boolean }> = [
   { key: 'login', matches: pathname => pathname === '/login' },
   { key: 'dashboard', matches: pathname => pathname === '/' },
+  { key: 'gettingStarted', matches: pathname => pathname === '/getting-started' },
   { key: 'stocks', matches: pathname => pathname === '/portfolio' },
   { key: 'etfShares', matches: pathname => pathname === '/etf-shares' },
   { key: 'opportunities', matches: pathname => pathname === '/opportunities' },
@@ -52,6 +57,7 @@ const routeMatchers: Array<{ key: RouteKey; matches: (pathname: string) => boole
   { key: 'announcements', matches: pathname => pathname === '/announcements' },
   { key: 'history', matches: pathname => pathname === '/history' },
   { key: 'dataSources', matches: pathname => pathname === '/datasources' },
+  { key: 'mcpAccess', matches: pathname => pathname === '/mcp-access' },
   { key: 'settings', matches: pathname => pathname === '/settings' },
   { key: 'analysisDetail', matches: pathname => pathname.startsWith('/analysis/') },
 ]

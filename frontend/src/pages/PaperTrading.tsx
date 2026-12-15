@@ -379,7 +379,7 @@ export default function PaperTradingPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline ml-1">{tr('refresh')}</span>
           </Button>
-          <Button variant="outline" size="sm" className="h-8" onClick={handleToggle}>
+          <Button data-tour="paper-controls" variant="outline" size="sm" className="h-8" onClick={handleToggle}>
             <Power className="w-3.5 h-3.5" />
             <span className="hidden sm:inline ml-1">{account?.enabled ? tr('pause') : tr('start')}</span>
           </Button>
@@ -417,7 +417,7 @@ export default function PaperTradingPage() {
               )
             })}
           </div>
-          <Button variant="outline" size="sm" className="h-8" onClick={handleOpenConfig}>
+          <Button data-tour="paper-capital" variant="outline" size="sm" className="h-8" onClick={handleOpenConfig}>
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span className="hidden sm:inline ml-1">{tr('capitalConfig')}</span>
           </Button>
@@ -556,7 +556,7 @@ export default function PaperTradingPage() {
       )}
 
       {/* Open Positions */}
-      <div className="card p-4">
+      <div data-tour="paper-positions" className="card p-4">
         <h2 className="text-sm font-semibold mb-3">{tr('currentPositions', { count: positions.length })}</h2>
         {positions.length === 0 ? (
           <div className="text-center text-muted-foreground text-sm py-8">{tr('noPositions')}</div>
@@ -564,8 +564,10 @@ export default function PaperTradingPage() {
           <div className="overflow-x-auto scrollbar">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-muted-foreground text-xs">
+                <tr className="border-b border-border text-muted-foreground text-xs whitespace-nowrap">
                   <th className="text-left py-2 pr-3">{tr('stock')}</th>
+                  <th className="text-right py-2 px-2">{tr('quantity')}</th>
+                  <th className="text-right py-2 px-2">{tr('sellableQuantity')}</th>
                   <th className="text-right py-2 px-2">{tr('entryPrice')}</th>
                   <th className="text-right py-2 px-2">{tr('currentPrice')}</th>
                   <th className="text-right py-2 px-2">{tr('unrealizedPnl')}</th>
@@ -584,6 +586,8 @@ export default function PaperTradingPage() {
                       <div className="font-medium">{p.stock_name || p.stock_symbol}</div>
                       <div className="text-xs text-muted-foreground">{p.stock_symbol} · {p.stock_market}</div>
                     </td>
+                    <td className="text-right py-2 px-2 whitespace-nowrap">{p.quantity}</td>
+                    <td className="text-right py-2 px-2 whitespace-nowrap">{p.sellable_quantity}</td>
                     <td className="text-right py-2 px-2">{p.entry_price.toFixed(2)}</td>
                     <td className="text-right py-2 px-2">{p.current_price?.toFixed(2) ?? '-'}</td>
                     <td className="text-right py-2 px-2">
@@ -637,8 +641,9 @@ export default function PaperTradingPage() {
               <div className="overflow-x-auto scrollbar">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border text-muted-foreground text-xs">
+                    <tr className="border-b border-border text-muted-foreground text-xs whitespace-nowrap">
                       <th className="text-left py-2 pr-3">{tr('stock')}</th>
+                      <th className="text-right py-2 px-2">{tr('quantity')}</th>
                       <th className="text-right py-2 px-2">{tr('entryPrice')}</th>
                       <th className="text-right py-2 px-2">{tr('exitPrice')}</th>
                       <th className="text-right py-2 px-2">{tr('pnl')}</th>
@@ -657,6 +662,7 @@ export default function PaperTradingPage() {
                           <div className="font-medium">{t.stock_name || t.stock_symbol}</div>
                           <div className="text-xs text-muted-foreground">{t.stock_symbol} · {t.stock_market}</div>
                         </td>
+                        <td className="text-right py-2 px-2 whitespace-nowrap">{t.quantity}</td>
                         <td className="text-right py-2 px-2">{t.entry_price.toFixed(2)}</td>
                         <td className="text-right py-2 px-2">{t.exit_price.toFixed(2)}</td>
                         <td className="text-right py-2 px-2"><PnlText value={t.pnl} /></td>
@@ -704,7 +710,7 @@ export default function PaperTradingPage() {
 
       {/* 资金配置对话框 */}
       <Dialog open={configOpen} onOpenChange={setConfigOpen}>
-        <DialogContent>
+        <DialogContent data-tour="paper-config-dialog"><div data-tour-instructions />
           <DialogHeader>
             <DialogTitle>{tr('configTitle')}</DialogTitle>
             <DialogDescription>{tr('configDescription')}</DialogDescription>

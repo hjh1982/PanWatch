@@ -9,7 +9,7 @@
 - index.html：离线可打开，先展示需求、操作、截图、业务数据对照、逐项状态和限制。
 - OPEN.md：解压打开说明、版本、自动验收时间和当前人工验收环境状态。
 - evidence/：脱敏截图和 JSON；引用使用包内相对路径。
-- manifest.json：文件大小/hash、业务 SHA/内容 hash、构建 hash、run ID、技能版本/hash。
+- manifest.json：文件大小/hash、业务 SHA/内容 hash、构建 hash、run ID、技能版本/hash。为满足 `PR policy` 机械校验，至少包含顶层字段 `base_sha`（当前 PR head SHA）、`run_id`、`skill_version`（例如 `"1.3.0"`）以及 `summary`（含 `failed` 计数）。
 - SHA256SUMS：文件校验表。先完成其他内容，再生成 manifest 的文件清单（不包含 manifest 自身和 SHA256SUMS）；最后校验表包含 manifest，排除校验表自身。ZIP 自身 hash 留在包外。
 
 技术信息置于折叠附录。HTML 图片/样式/脚本均来自包内，不依赖 CDN、运行服务、file:// 或本机绝对路径。检查桌面和窄屏、长路径/JSON 换行及证据引用。
@@ -31,10 +31,25 @@ PR 关联本次实际验证的源码 SHA／内容 hash 和构建 hash。提交�
 | Background | 用户问题、触发方式及影响 |
 | Changes | 模块对应的最终行为 |
 | Validation | 已执行命令/结果、实服 UI/API/runtime 覆盖、版本、报告 ZIP 下载链接及 SHA256 |
+| Acceptance evidence | 复现步骤、预期/实测、**功能前后对比截图**（UI/可见功能必填，通过 GitHub Gist 或 PR 图片附件直接渲染）与证据链接 |
 | Boundaries and risks | 失败、未执行、模拟边界、兼容性与依赖 |
 | Follow-up | 确实延期的事项；没有则 None |
 
-失败后独立复核成功仍保留原执行失败说明；跨仓依赖仅列实际存在的版本。CI pending 与通过分开。合并方式默认 squash，合并/部署/发版依当前授权执行。
+PR 规模应遵循仓库 `.github/pr-policy.json` 预算（默认 ≤ 20 个生产文件、≤ 800 行生产代码增删）；大型需求按可独立交付的阶段拆分为多个小 PR 或堆叠 PR，避免提交必然触发规模拦截的超大单 PR。
+
+## 前后对比截图
+
+所有涉及 UI、交互、导航或可见功能结果的 PR，均须在 PR 正文 `Acceptance evidence`（或 `Changes`）中嵌入**变更前（Before）与变更后（After）对比截图**（Markdown 并排表格），方便维护者无需解压 ZIP 即可直观评审：
+
+- **Before**：基于目标基线分支（如 `main`）同场景截取；全新功能页面可展示变更前的原入口位置或空白/缺失状态并注明 `N/A (new page)`。
+- **After**：基于本次最终隔离 QA 实服截取，覆盖核心状态（必要时含亮/暗色或窄屏）。
+- **脱敏**：所有截图仅包含合成 QA 数据，严禁暴露真实持仓、密码、明文 PAT Token、API Key 或私密地址。
+- **托管与直链方式**（不把截图提交到业务仓库）：
+  1. 优先使用 GitHub PR 编辑器图片附件，或通过 `gh gist` 创建独立 Gist 仓库推送 `.png` 文件，并使用带固定 commit SHA 的 raw 图片地址（`https://gist.githubusercontent.com/<owner>/<gist_id>/raw/<commit>/<file>.png`）嵌入 Markdown；
+  2. 嵌入后用 HTTP HEAD/GET 校验每张图片链接返回 `200` 且为 `image/png`，防止断图；
+  3. 仅纯后端/纯文档/无可见界面改动时，在 `Acceptance evidence` 明确写明不适用原因并附脱敏命令行/JSON 前后对照。
+
+失败后独立复核成功仍保留原执行失败说明及必要精简证据，不要求长期保留失败 run 的全部依赖、数据和缓存；归档后按[资源清理](cleanup.md)回收。跨仓依赖仅列实际存在的版本。CI pending 与通过分开。合并方式默认 squash，合并/部署/发版依当前授权执行。
 
 PR 创建后，若工具提供 attach_artifact，将新 PR 附到当前对话；更新/继续目标 PR 时也附上。参考 PR 不作为本任务产物。
 
@@ -50,6 +65,6 @@ PR 创建后，若工具提供 attach_artifact，将新 PR 附到当前对话；
 
 给源码/产物身份、当前 loopback URL、对象及建议操作、报告/ZIP、已通过层级和未执行部分。凭证通过私有文件交接。
 
-保留同一服务和登录页面。再次打开复用同一版本与环境，不重新导出、重装、清空或 fixture。
+待人工验收时保留一套最终服务和登录页面，已被替代的 run 不再占用重型资源。再次打开复用同一版本与环境，不重新导出、重装、清空或 fixture。
 
-用户明确验收完成或要求关闭后，核对 PID、启动身份、命令和监听，再停止本次资源；保留数据/报告。PR、打包或结束聊天不触发关闭。
+确认关联 PR 已合并，或用户明确结束验收／任务、要求关闭或清理后，自动按[关闭测试环境](isolation.md#关闭测试环境)停止该任务服务，再按[资源清理](cleanup.md)删除已确认归属的临时数据、依赖、模型缓存及验证副本；保留最终脱敏报告、必要失败证据和清理回执。用户明确要求保留时遵循其范围。开 PR、打包或仅结束一次聊天不等于验收结束。

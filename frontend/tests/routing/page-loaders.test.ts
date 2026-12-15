@@ -7,6 +7,7 @@ describe('route page loaders', () => {
     expect(Object.keys(pageLoaders)).toEqual([
       'login',
       'dashboard',
+      'gettingStarted',
       'stocks',
       'etfShares',
       'opportunities',
@@ -18,9 +19,14 @@ describe('route page loaders', () => {
       'announcements',
       'history',
       'dataSources',
+      'mcpAccess',
       'settings',
       'analysisDetail',
     ])
+  })
+
+  it('resolves the standalone MCP page route', () => {
+    expect(resolveRouteKey('/mcp-access')).toBe('mcpAccess')
   })
 
   it('resolves both assistant routes to the same page loader', () => {
@@ -34,5 +40,9 @@ describe('route page loaders', () => {
 
   it('does not preload an unknown route', () => {
     expect(resolveRouteKey('/missing')).toBeNull()
+  })
+
+  it('resolves the recoverable setup page', () => {
+    expect(resolveRouteKey('/getting-started')).toBe('gettingStarted')
   })
 })

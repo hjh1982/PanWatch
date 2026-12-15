@@ -1,5 +1,6 @@
 export const navigation = {
   items: {
+    gettingStarted: '引导中心',
     home: '首页',
     portfolio: '持仓',
     etfShares: '统计数据',
@@ -12,6 +13,7 @@ export const navigation = {
     announcements: '公告',
     history: '历史',
     dataSources: '数据源',
+    mcp: 'MCP 接入',
     settings: '设置',
   },
 } as const

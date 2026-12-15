@@ -13,14 +13,25 @@
 
 import json
 import logging
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
+from src.modules.administration.api.settings import get_app_version
+from src.modules.administration.mcp_market_tools import MARKET_READ_TOOLS, McpToolError
+from src.modules.administration.mcp_prompts import get_mcp_prompt, list_mcp_prompts
+from src.modules.administration.mcp_read_tools import DOMAIN_READ_TOOLS
+from src.modules.administration.mcp_write_tools import DOMAIN_WRITE_TOOLS
 from src.modules.administration.pat import (
+    PAT_PREFIX,
     SCOPE_MCP_READ,
+    SCOPE_MCP_WRITE,
     hash_token,
     looks_like_pat,
     verify_pat_hash,
@@ -34,11 +45,101 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # 协议版本(客户端未协商时的默认值)
-DEFAULT_PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "PanWatch", "version": "0.1.0"}
+DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 
-# 只读工具白名单(复用助手工具定义,新增工具自动纳入)
-READ_TOOL_NAMES = {t["function"]["name"] for t in ASSISTANT_TOOLS}
+
+def _server_info() -> dict:
+    return {"name": "PanWatch", "version": get_app_version() or "0.1.0"}
+
+
+SERVER_INFO = _server_info()
+
+
+@dataclass(frozen=True)
+class McpTool:
+    schema: dict
+    handler: Callable[[Session, dict], Awaitable[str]]
+    required_scope: str = SCOPE_MCP_READ
+
+
+_MCP_TOOLS: dict[str, McpTool] = {}
+
+
+def _register_tool(
+    name: str,
+    description: str,
+    input_schema: dict,
+    handler: Callable[[Session, dict], Awaitable[str]],
+    *,
+    required_scope: str = SCOPE_MCP_READ,
+    annotations: dict | None = None,
+) -> None:
+    if name in _MCP_TOOLS:
+        raise ValueError(f"Duplicate MCP tool: {name}")
+    schema: dict = {"name": name, "description": description, "inputSchema": input_schema}
+    if annotations:
+        schema["annotations"] = dict(annotations)
+    _MCP_TOOLS[name] = McpTool(schema, handler, required_scope=required_scope)
+
+
+async def _execute_assistant_tool(db: Session, args: dict, *, name: str) -> str:
+    return await execute_tool(db, name, args)
+
+
+def _json_default(value):
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    raise TypeError(f"无法序列化 {type(value).__name__}")
+
+
+async def _execute_market_read(
+    db: Session, args: dict, *, handler: Callable[[Session, dict], Awaitable[dict]]
+) -> str:
+    result = await handler(db, args)
+    summary = result.pop("_summary")
+    return summary + "\n" + json.dumps(result, ensure_ascii=False, default=_json_default)
+
+
+_ASSISTANT_OPEN_WORLD = {"get_stock_quote", "get_technical_analysis"}
+for tool in ASSISTANT_TOOLS:
+    function = tool["function"]
+    name = function["name"]
+    _register_tool(
+        name,
+        function.get("description", ""),
+        function.get("parameters", {"type": "object", "properties": {}}),
+        partial(_execute_assistant_tool, name=name),
+        annotations={"title": name.replace("_", " ").title(), "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": name in _ASSISTANT_OPEN_WORLD},
+    )
+
+for handler, description, properties, required in MARKET_READ_TOOLS:
+    _register_tool(
+        handler.__name__,
+        description,
+        {"type": "object", "properties": properties, "required": required},
+        partial(_execute_market_read, handler=handler),
+        annotations={"title": handler.__name__.replace("_", " ").title(), "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
+    )
+
+for handler, description, properties, required, annotations in DOMAIN_READ_TOOLS:
+    _register_tool(
+        handler.__name__,
+        description,
+        {"type": "object", "properties": properties, "required": required},
+        partial(_execute_market_read, handler=handler),
+        annotations=annotations,
+    )
+
+for handler, description, properties, required, annotations in DOMAIN_WRITE_TOOLS:
+    _register_tool(
+        handler.__name__,
+        description,
+        {"type": "object", "properties": properties, "required": required},
+        partial(_execute_market_read, handler=handler),
+        required_scope=SCOPE_MCP_WRITE,
+        annotations=annotations,
+    )
+
 
 # last_used 写入节流窗口(秒),避免每次 tool call 都写库
 _LAST_USED_THROTTLE_S = 60
@@ -100,11 +201,23 @@ def authenticate_pat(request: Request, db: Session) -> dict:
         "id": row.id,
         "prefix": row.prefix,
         "name": row.name,
+        "scopes": scopes,
         "client_ip": request.client.host if request.client else None,
     }
 
 
 # ──────────────── 审计日志 ────────────────
+
+
+_SECRET_FIELD = r"(?:api[-_ ]?key|authorization|(?:access[-_ ]?)?token|password|secret|cookie|webhook)"
+_SECRET_DETAIL = re.compile(
+    rf"""(?i)\b{_SECRET_FIELD}["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|(?:bearer\s+)?[^\s,;&]+)"""
+)
+_SECRET_VALUE = re.compile(rf"(?i)\bbearer\s+[^\s,;]+|\b(?:{PAT_PREFIX}|sk-)[\w-]+")
+
+
+def _redact_secrets(text: str) -> str:
+    return _SECRET_VALUE.sub("[redacted]", _SECRET_DETAIL.sub("[redacted]", text))
 
 
 def _summarize_args(args: dict) -> str | None:
@@ -115,7 +228,10 @@ def _summarize_args(args: dict) -> str | None:
     for k, v in args.items():
         if v is None:
             continue
-        if isinstance(v, str):
+        if re.search(_SECRET_FIELD, k, re.IGNORECASE):
+            shown = "[redacted]"
+        elif isinstance(v, str):
+            v = _redact_secrets(v)
             shown = v if len(v) <= _ARG_VALUE_MAX else v[: _ARG_VALUE_MAX - 1] + "…"
         elif isinstance(v, (list, tuple)):
             shown = f"[{len(v)}]"
@@ -123,7 +239,7 @@ def _summarize_args(args: dict) -> str | None:
             shown = f"{{{len(v)}}}"
         else:
             shown = repr(v)
-        parts.append(f"{k}={shown}")
+        parts.append(f"{_redact_secrets(k)}={shown}")
     summary = ", ".join(parts)
     return summary[:_ARG_SUMMARY_MAX] if summary else None
 
@@ -144,9 +260,9 @@ def _write_call_log(
             MCPCallLog(
                 pat_id=pat.get("id"),
                 pat_prefix=pat.get("prefix"),
-                tool_name=(tool_name or "")[:200],
+                tool_name=_redact_secrets(tool_name or "")[:200],
                 status=status,
-                error_message=(str(error)[:500] if error else None),
+                error_message=(_redact_secrets(error)[:500] if error else None),
                 args_summary=args_summary,
                 duration_ms=duration_ms,
                 client_ip=client_ip,
@@ -188,21 +304,6 @@ def prune_mcp_logs(retention_days: int = MCP_LOG_RETENTION_DAYS) -> int:
 # ──────────────── JSON-RPC 处理 ────────────────
 
 
-def _mcp_tools() -> list[dict]:
-    """ASSISTANT_TOOLS(OpenAI function schema)→ MCP tool 列表。"""
-    tools = []
-    for t in ASSISTANT_TOOLS:
-        fn = t["function"]
-        tools.append(
-            {
-                "name": fn["name"],
-                "description": fn.get("description", ""),
-                "inputSchema": fn.get("parameters", {"type": "object", "properties": {}}),
-            }
-        )
-    return tools
-
-
 def _rpc_result(req_id, result) -> JSONResponse:
     return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": result})
 
@@ -220,14 +321,19 @@ async def _handle_tools_call(params: dict, db: Session, pat: dict, req_id) -> JS
     args = params.get("arguments") or {}
     if not name:
         return _rpc_error(req_id, -32602, "缺少工具名 name")
-    if name not in READ_TOOL_NAMES:
+    tool = _MCP_TOOLS.get(name) if isinstance(name, str) else None
+    if tool is None:
         _write_call_log(pat, str(name), "error", "unknown tool", None, 0, pat.get("client_ip"))
-        return _rpc_error(req_id, -32602, f"未知或不允许的工具: {name}")
+        return _rpc_error(req_id, -32602, f"未知或不允许的工具: {_redact_secrets(str(name))}")
+    if tool.required_scope not in (pat.get("scopes") or {SCOPE_MCP_READ}):
+        reason = f"PAT 缺少所需权限 {tool.required_scope}"
+        _write_call_log(pat, str(name), "error", reason, _summarize_args(args if isinstance(args, dict) else {}), 0, pat.get("client_ip"))
+        return _rpc_error(req_id, -32001, f"{reason}，请创建开启写入权限的令牌")
 
     start = time.perf_counter()
     err: str | None = None
     try:
-        text = await execute_tool(db, name, args if isinstance(args, dict) else {})
+        text = _redact_secrets(await tool.handler(db, args if isinstance(args, dict) else {}))
         is_error = text.startswith("工具执行出错")
         if is_error:
             err = text
@@ -235,9 +341,19 @@ async def _handle_tools_call(params: dict, db: Session, pat: dict, req_id) -> JS
             req_id,
             {"content": [{"type": "text", "text": text}], "isError": is_error},
         )
+    except McpToolError as exc:
+        message = f"工具执行出错: {_redact_secrets(str(exc))}"
+        err = message
+        if exc.__cause__ is not None:
+            cause = exc.__cause__
+            err = f"{message} ({type(cause).__name__}: {cause})"
+        return _rpc_result(
+            req_id,
+            {"content": [{"type": "text", "text": message}], "isError": True},
+        )
     except Exception as e:  # noqa: BLE001 — 兜底,不让异常穿透协议层
-        err = str(e)
-        return _rpc_error(req_id, -32603, f"工具执行异常: {e}")
+        err = f"{type(e).__name__}: {e}"
+        return _rpc_error(req_id, -32603, f"工具执行异常: {_redact_secrets(err)}")
     finally:
         duration_ms = int((time.perf_counter() - start) * 1000)
         _write_call_log(
@@ -251,10 +367,40 @@ async def _handle_tools_call(params: dict, db: Session, pat: dict, req_id) -> JS
         )
 
 
+def _handle_prompts_get(params: dict, req_id) -> JSONResponse:
+    name = params.get("name")
+    arguments = params.get("arguments") or {}
+    if not isinstance(name, str) or not name.strip():
+        return _rpc_error(req_id, -32602, "缺少 prompt 名称 name")
+    if not isinstance(arguments, dict):
+        return _rpc_error(req_id, -32602, "prompt arguments 必须是对象")
+    try:
+        return _rpc_result(req_id, get_mcp_prompt(name.strip(), arguments))
+    except KeyError:
+        return _rpc_error(req_id, -32602, f"未知 prompt: {_redact_secrets(name)}")
+    except ValueError as exc:
+        return _rpc_error(req_id, -32602, str(exc))
+
+
+@router.get("")
+@router.get("/")
+async def mcp_get_endpoint():
+    """Streamable HTTP 无状态模式不提供 GET SSE 推送，返回标准 405。"""
+    return Response(status_code=405, headers={"Allow": "POST, DELETE"})
+
+
+@router.delete("")
+@router.delete("/")
+async def mcp_delete_endpoint(request: Request, db: Session = Depends(get_db)):
+    """Streamable HTTP 客户端结束会话时调用，校验 PAT 后返回 204。"""
+    authenticate_pat(request, db)
+    return Response(status_code=204)
+
+
 @router.post("")
 @router.post("/")
 async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
-    """MCP Streamable HTTP 单端点:处理 initialize / tools/list / tools/call 等。"""
+    """MCP Streamable HTTP 单端点:处理 initialize / ping / tools/* / prompts/* 等。"""
     pat = authenticate_pat(request, db)
 
     try:
@@ -279,15 +425,20 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
             req_id,
             {
                 "protocolVersion": proto,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": SERVER_INFO,
+                "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
+                "serverInfo": _server_info(),
             },
         )
     if method == "ping":
         return _rpc_result(req_id, {})
     if method == "tools/list":
-        return _rpc_result(req_id, {"tools": _mcp_tools()})
+        scopes = pat.get("scopes") or {SCOPE_MCP_READ}
+        return _rpc_result(req_id, {"tools": [t.schema for t in _MCP_TOOLS.values() if t.required_scope in scopes]})
     if method == "tools/call":
         return await _handle_tools_call(params, db, pat, req_id)
+    if method == "prompts/list":
+        return _rpc_result(req_id, {"prompts": list_mcp_prompts()})
+    if method == "prompts/get":
+        return _handle_prompts_get(params, req_id)
 
     return _rpc_error(req_id, -32601, f"方法不支持: {method}")

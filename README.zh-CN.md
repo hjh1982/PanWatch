@@ -1,12 +1,14 @@
 <h1 align="center">盯盘侠 PanWatch — 自托管 AI 盯盘助手</h1>
 
 <p align="center">
-  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a>
+  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a>
 </p>
 
 <p align="center">
   管理 A 股、港股和美股持仓，监控行情与提醒，并通过 <a href="https://github.com/TauricResearch/TradingAgents">TradingAgents</a> 进行深度分析。自托管部署，可接入你选择的 OpenAI 兼容服务商或 Ollama 本地模型。
 </p>
+
+> **PanWatch App 测试招募** · [iOS 加入 TestFlight](https://testflight.apple.com/join/9Dn9fx7A) · [Android 封闭测试报名](https://github.com/TNT-Likely/PanWatch/issues/307)
 
 <p align="center">
   <a href="#-功能一览">功能一览</a> · <a href="#核心功能">核心功能</a> · <a href="#快速开始">快速开始</a> · <a href="#详细说明">详细说明</a> · <a href="#支持项目">支持项目</a> · <a href="#贡献">参与贡献</a>
@@ -34,6 +36,26 @@
 
 > 🧠 **持仓页点一下 → TradingAgents 9-Agent 投研团队接力分析 → 看多看空辩论 → 风控审查 → PM 决策书,3-5 分钟一条完整推理链,结论直推到你的 IM。**
 
+<details open>
+<summary>❤️ 赞助商</summary>
+
+<a href="https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch"><img src="./docs/sponsors/modelflare_banner_zh.png" alt="Modelflare" width="720"></a>
+
+感谢 **Modelflare** 赞助本项目！满血稳定不掺水，低成本享受全球 SOTA 模型。站点由美国 LLC 主体 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 等主流模型和常用兼容协议，还支持 40 多种图片和视频模型，支持大陆正规商务合作。指定 OpenAI 分组提供 **65% / 75% / 85% 每日缓存命中率保障**；单笔充值 **US$20 解锁 GPT 0.015x**，**US$50 解锁 Claude 0.03x**。[**专属链接注册**](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch)
+
+<table>
+  <tr>
+    <td><a href="https://88api.net/sign-up?aff=W38W"><img src="./docs/sponsors/88api-logo.png" alt="88API" width="120"></a></td>
+    <td><a href="https://88api.net/sign-up?aff=W38W"><b>88API Token 聚合平台</b></a><br><br>🧠 聚合 GPT、Claude、Gemini、Grok、DeepSeek、Kimi、GLM 等语言与编程模型；<br>🎨 图片模型：GPT-Image、Gemini、Grok 等；<br>🎬 视频模型：Seedance、Veo、MiniMax H3、Kling、Grok 等；<br>🎙️ 语音能力：Whisper、TTS 等。从文案、出图、改图，到视频生成与配音<br>🎁新用户注册送体验额度，可以检测模型能力。站内有人工客服值守！<br>👉香港正规企业运营 稳定供应 全绿满血 不降智 提供发票<br><br><a href="https://88api.net/sign-up?aff=W38W"><b>立即注册 →</b></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><img src="./docs/sponsors/laojuelv-logo.png" alt="老倔驴" width="120"></a></td>
+    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>老倔驴 · 免五低佣开户</b></a><br><br>聚合十多家券商优惠费率，已帮助千人开户：<br>✅ 股票最低万 0.6<br>✅ ETF 玩家喜爱的YH：ETF 万 0.5 免五<br>✅ 两融利率最低破 2%，还有ETF专项 2.78%50 W即可。<br>✅ QMT 最低 5 万门槛，还有miniqmt能开<br>✅ 最终都是持牌券商经理对接开户<br>先比费率再开户，不花冤枉钱，费率常年随时更新欢迎收藏。<br><br><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>查看优惠费率 →</b></a></td>
+  </tr>
+</table>
+
+</details>
+
 ## 📸 功能一览
 
 | 持仓 · 多账户汇总 | 机会页 · AI 评分选股 |
@@ -59,14 +81,34 @@
 
 | 能力 | 可以做什么 |
 |---|---|
-| **持仓管理** | 管理多个券商账户，查看持仓和盈亏，设置交易风格。 |
+| **持仓管理** | 管理多个券商账户，查看持仓和盈亏，设置交易风格；持仓数量支持小于 1 的碎股，最多 8 位小数。 |
 | **AI 投研** | 由技术、情绪、新闻、基本面分析进入看多看空辩论、风控审查和投资组合经理决策。 |
 | **定时 Agent** | 按已配置的周期，在对应市场交易日执行盘前、盘中和盘后工作流。 |
 | **价格提醒** | 用 AND / OR 组合条件，设置冷却时间、日上限、到期时间和通知渠道。 |
 | **机会发现** | 查看排序后的候选及其入场位、目标价和风险信息。 |
 | **模拟盘** | 模拟按信号建仓和平仓，查看净值和绩效。 |
 | **消息推送** | 通过 Telegram、企业微信、钉钉、飞书、Bark 或 Webhook 接收报告和提醒。 |
+| **MCP 与 AI Agent** | 内置 Streamable HTTP `/mcp` 端点，支持按需分级 PAT（`mcp:read` / `mcp:write`）、内置投研 Prompts、审计日志与官方 Agent Skill，一键接入 Claude Code / Cursor / OpenClaw / Cherry Studio。 |
 | **移动端** | 将 PWA 添加到主屏幕，在手机上使用同一套工作台。 |
+
+A 股、港股和美股的股票与场内 ETF 共用搜索、自选、持仓、价格提醒、行情和 K 线流程。可按代码或名称搜索，例如 `510300`、`159915`、`02800`、`SPY`。标的类型会随自选保存；数据源名称未标明 ETF 的基金，可在选中后将类型设为 **ETF**。
+
+ETF 深度分析使用基金上下文，不套用上市公司的财报。基金成分、净值、费用和跟踪误差暂未接入结构化数据。模拟盘沿用既有市场规则与成本模型，尚未模拟 ETF 专属 T+0 例外和费率。
+
+## 接入 AI Agent（MCP 与官方 Skill）
+
+把你的自托管 PanWatch 实例直接接入 **Claude Code、Cursor、OpenClaw、Cherry Studio** 等 MCP 客户端，作为有状态的个人持仓与盯盘底座：
+
+```bash
+# 1. 在独立的「MCP 接入」页面（/mcp-access）创建令牌（默认只读；按需开启 mcp:write 管理提醒与持仓）
+claude mcp add --transport http panwatch http://localhost:8000/mcp \
+  --header "Authorization: Bearer pwmcp_你的令牌"
+
+# 2. （可选）安装官方 Agent Skill，自动启用休市防幻觉、标的消歧与批量导入预览护栏
+npx skills add TNT-Likely/PanWatch --skill panwatch
+```
+
+完整配置、19 个只读工具、8 个受控写工具与 4 个内置 Prompts 详见 [MCP 与 Skill 接入指南](docs/mcp.zh-CN.md)。
 
 ## 快速开始
 
@@ -90,9 +132,10 @@ docker run -d \
 <summary>首次配置</summary>
 
 1. 访问 Web 界面，设置登录账号
-2. **设置 → AI 服务商**：配置 OpenAI 兼容 API（支持 OpenAI / 智谱 / DeepSeek / Ollama 等）
-3. **设置 → 通知渠道**：添加 Telegram 或其他推送渠道
-4. **持仓 → 添加股票**：添加自选股，启用对应 Agent
+2. 首次登录自动进入主流程，按自选、行情、AI、首次分析顺序完成；必做步骤不可跳过，可以暂停续接。随时从**引导中心**重新进入，中心还提供机会、模拟盘、助手、日常任务和数据源路线，各自保存进度，完成后可重走。直接点击高亮控件：主流程核验真实保存或测试结果，探索路线记录你确认已了解的提示
+3. 主流程中，在**设置 → AI 服务商**配置服务、选择默认模型并测试连接，再主动生成首次分析；这会使用模型额度，结果在页面展示
+4. 可选配置价格提醒和测试通知渠道。引导支持稍后处理和恢复，换浏览器或重启服务后保留进度；模型或渠道配置变更后需要重新测试
+5. 基础流程跑通后，再配置定时 Agent 或体验 TradingAgents 深度分析，它们独立于首次分析设置
 
 </details>
 
@@ -133,6 +176,25 @@ docker compose up -d
 不需要截图等浏览器能力时，可设置 `PLAYWRIGHT_SKIP_BROWSER_INSTALL=1` 跳过安装。
 
 </details>
+
+## 为移动版升级 PanWatch
+
+原生 App 通过 HTTPS 连接你的 PanWatch 服务。建议升级到 [PanWatch 0.24.2](https://github.com/TNT-Likely/PanWatch/releases/tag/0.24.2)，以使用移动通知收件箱、分账户持仓明细，以及基于服务端数据的对话。[0.23.0](https://github.com/TNT-Likely/PanWatch/releases/tag/0.23.0) 支持研判、持仓指标、价格盯盘和机会筛选。[0.21.0](https://github.com/TNT-Likely/PanWatch/releases/tag/0.21.0) 起支持基础移动连接。
+
+1. 备份现有数据卷或挂载目录，并继续把它挂载到 `/app/data`。
+2. 使用 Docker Compose 时，将现有服务的镜像改为 `sunxiao0721/panwatch:0.24.2`，再执行 `docker compose pull panwatch` 和 `docker compose up -d panwatch`。使用 `docker run` 时，拉取该镜像，用原有环境变量、端口及数据挂载重建容器。
+3. 登录 Web 核对持仓。在 App 重新检测原有 HTTPS 地址并用原账号登录，或点击 Web 通知铃铛左侧的手机按钮，生成二维码并批准这台手机。重新连接并批准所需权限，即可使用新开放的功能。
+
+移动对话会使用网页助手的模型配置。可在网页版 **设置 → AI** 中选择默认模型。
+
+### 参加移动版测试
+
+- **iOS** · [打开 TestFlight 邀请](https://testflight.apple.com/join/9Dn9fx7A)并安装 PanWatch。
+- **Android** · [在报名 Issue 申请加入](https://github.com/TNT-Likely/PanWatch/issues/307)。Google 账号将在 24 小时内加入名单。用同一账号[加入 Google Play 封闭测试](https://play.google.com/apps/testing/com.tntlikely.panwatch)后安装 PanWatch。
+
+升级服务后，点击 Web 通知铃铛左侧的手机按钮，也可以打开 **设置 → 连接手机**。用 PanWatch 扫描新生成的二维码，在 Web 批准连接，再核对 App 中的持仓。
+
+[反馈移动版测试问题](https://github.com/TNT-Likely/PanWatch/issues/new?template=mobile_beta_feedback.yml)时，请填写平台、App 和服务版本、复现步骤及错误提示。提交前请移除二维码、服务地址、凭据和真实持仓。
 
 ## 详细说明
 
@@ -209,7 +271,7 @@ docker compose up -d
 <details>
 <summary>本地开发</summary>
 
-**环境要求**：Python 3.10+ / Node.js 24.14.0 / pnpm 9.15.9
+**环境要求**：Python 3.11+ / Node.js 24.14.0 / pnpm 9.15.9
 
 ```bash
 # 一键开发（推荐）
