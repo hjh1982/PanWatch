@@ -58,8 +58,12 @@ class BuybackCancelRecord(AnnouncementBase):
     notice_date = Column(DateTime, nullable=False)
     ratio_pct = Column(Float, nullable=True)
     amount_yuan = Column(Float, nullable=True)
+    # 回购用途（如注销并减少注册资本、限制性股票回购注销）
+    purpose = Column(Text, default="")
     # 回购进度：已回购金额 ÷ 公告计划回购金额（区间取上限），百分比
     progress_pct = Column(Float, nullable=True)
     progress = Column(String(16), nullable=False, default="announced")
     url = Column(Text, default="")
+    manual_edited = Column(Boolean, nullable=False, default=False)
+    deleted = Column(Boolean, nullable=False, default=False)
     synced_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

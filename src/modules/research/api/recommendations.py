@@ -6,6 +6,7 @@ import logging
 import threading
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from src.modules.strategy.entry_candidates import (
@@ -33,6 +34,7 @@ from src.modules.research.announcements.storage import get_announcement_db
 from src.modules.research.signal_explain import enrich_signal
 from src.platform.persistence.database import SessionLocal
 from src.platform.persistence.models import StrategySignalRun
+from src.web.errors import api_error
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -390,6 +392,19 @@ def get_buyback_cancellations(
     return buyback.list_events(db, days=days, limit=limit)
 
 
+class BuybackCancelUpdateCommand(BaseModel):
+    symbol: str | None = None
+    name: str | None = None
+    purpose: str | None = None
+    title: str | None = None
+    notice_date: str | None = None
+    ratio_pct: float | None = None
+    amount_yuan: float | None = None
+    progress_pct: float | None = None
+    progress: str | None = None
+    url: str | None = None
+
+
 @router.post("/buyback-cancellations/refresh")
 async def refresh_buyback_cancellations(
     days: int = Query(default=30, ge=1, le=180),
@@ -400,3 +415,34 @@ async def refresh_buyback_cancellations(
     payload = buyback.list_events(db, days=days)
     payload["sync"] = stats
     return payload
+
+
+@router.patch("/buyback-cancellations/{art_code}")
+def update_buyback_cancellation(
+    art_code: str,
+    command: BuybackCancelUpdateCommand,
+    db: Session = Depends(get_announcement_db),
+):
+    """手动编辑单条回购注销记录。"""
+    try:
+        event = buyback.update_event(
+            db, art_code, **command.model_dump(exclude_unset=True)
+        )
+    except LookupError as exc:
+        raise api_error(404, "buyback_cancel_not_found", str(exc)) from exc
+    except ValueError as exc:
+        raise api_error(400, "buyback_cancel_invalid", str(exc)) from exc
+    return buyback.event_payload(event)
+
+
+@router.delete("/buyback-cancellations/{art_code}")
+def delete_buyback_cancellation(
+    art_code: str,
+    db: Session = Depends(get_announcement_db),
+):
+    """删除整条回购注销记录。"""
+    try:
+        buyback.delete_event(db, art_code)
+    except LookupError as exc:
+        raise api_error(404, "buyback_cancel_not_found", str(exc)) from exc
+    return {"ok": True}

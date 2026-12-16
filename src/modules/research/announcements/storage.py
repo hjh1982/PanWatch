@@ -62,9 +62,16 @@ def _ensure_buyback_columns() -> None:
     conn = sqlite3.connect(DB_PATH, timeout=SQLITE_BUSY_TIMEOUT_MS / 1_000)
     try:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(buyback_cancel_records)")}
-        if "progress_pct" not in columns:
-            conn.execute("ALTER TABLE buyback_cancel_records ADD COLUMN progress_pct FLOAT")
-            conn.commit()
+        migrations = {
+            "purpose": "ALTER TABLE buyback_cancel_records ADD COLUMN purpose TEXT DEFAULT ''",
+            "progress_pct": "ALTER TABLE buyback_cancel_records ADD COLUMN progress_pct FLOAT",
+            "manual_edited": "ALTER TABLE buyback_cancel_records ADD COLUMN manual_edited BOOLEAN NOT NULL DEFAULT 0",
+            "deleted": "ALTER TABLE buyback_cancel_records ADD COLUMN deleted BOOLEAN NOT NULL DEFAULT 0",
+        }
+        for column, sql in migrations.items():
+            if column not in columns:
+                conn.execute(sql)
+        conn.commit()
     finally:
         conn.close()
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -77,6 +78,12 @@ _REPURCHASED_SHARES_PATTERNS = (
 )
 _TOTAL_BEFORE_RE = re.compile(r"(?:总股本|股份总数)(?:将)?由([0-9,]+)股")
 _TOTAL_NOW_RE = re.compile(r"(?:总股本|股份总数)(?:为)([0-9,]+)股")
+_PURPOSE_PATTERNS = (
+    re.compile(r"用途[^。；;]{0,40}?变更为[“\"']?([^。；;，,\"”']{2,40})"),
+    re.compile(r"(?:回购股份|回购股票|本次回购|回购)?用途(?:变更)?(?:为|系|：|:)\s*([^。；;，,\"”']{2,40})"),
+)
+_PURPOSE_STRIP_RE = re.compile(r"^(?:用于|为|系|：|:)\s*")
+_VALID_PROGRESS = {"completed", "implementing", "pending_agm", "board", "announced"}
 
 
 def _norm(text: str | None) -> str:
@@ -170,9 +177,32 @@ def parse_buyback_text(title: str | None, fulltext: str | None) -> dict[str, Any
     return {
         "ratio_pct": ratio_pct,
         "amount_yuan": amount_yuan,
+        "purpose": parse_purpose(title, fulltext),
         "progress_pct": _progress_pct(flat, progress),
         "progress": progress,
     }
+
+
+def parse_purpose(title: str | None, fulltext: str | None) -> str:
+    """从公告标题/正文提取回购用途，无法命中明确表述时按公告类型归类。"""
+    flat = _norm(fulltext)
+    head = _norm(title)
+    for pattern in _PURPOSE_PATTERNS:
+        match = pattern.search(flat) or pattern.search(head)
+        if not match:
+            continue
+        value = _PURPOSE_STRIP_RE.sub("", match.group(1)).strip("“”\"' ")
+        if value:
+            return value[:40]
+    if "限制性股票" in head or ("限制性股票" in flat[:300] and "回购注销" in head):
+        return "限制性股票回购注销"
+    if "股权激励" in head or "员工持股计划" in head:
+        return "股权激励或员工持股计划回购注销"
+    if "减少注册资本" in head:
+        return "注销并减少注册资本"
+    if "注销" in head:
+        return "回购股份注销"
+    return ""
 
 
 def _program_used(flat: str) -> float | None:
@@ -266,6 +296,9 @@ def sync_records(db: Session, *, days: int = 30, limit: int = 80) -> dict[str, A
     fetched = failed = saved = 0
     completed_symbols: set[str] = set()
     for record in candidates:
+        event = db.get(BuybackCancelRecord, record.art_code)
+        if event is not None and (event.deleted or event.manual_edited):
+            continue
         text = record.fulltext or ""
         if not text and fetched + failed < limit:
             try:
@@ -294,7 +327,6 @@ def sync_records(db: Session, *, days: int = 30, limit: int = 80) -> dict[str, A
                 .delete(synchronize_session=False)
             )
             continue
-        event = db.get(BuybackCancelRecord, record.art_code)
         if event is None:
             event = BuybackCancelRecord(art_code=record.art_code)
             db.add(event)
@@ -304,6 +336,7 @@ def sync_records(db: Session, *, days: int = 30, limit: int = 80) -> dict[str, A
         event.notice_date = record.notice_date
         event.ratio_pct = parsed["ratio_pct"]
         event.amount_yuan = parsed["amount_yuan"]
+        event.purpose = parsed["purpose"]
         event.progress_pct = parsed["progress_pct"]
         event.progress = parsed["progress"]
         event.url = record.url or ""
@@ -335,6 +368,83 @@ def _date_text(value: datetime) -> str:
 _STAGE_RANK = {"completed": 4, "implementing": 3, "pending_agm": 2, "board": 1, "announced": 0}
 
 
+def event_payload(row: BuybackCancelRecord) -> dict[str, Any]:
+    return {
+        "art_code": row.art_code,
+        "code": row.symbol,
+        "name": row.name,
+        "purpose": row.purpose or "",
+        "title": row.title,
+        "notice_date": _date_text(row.notice_date),
+        "ratio_pct": row.ratio_pct,
+        "amount_yuan": row.amount_yuan,
+        "progress_pct": row.progress_pct,
+        "progress": row.progress,
+        "url": row.url,
+        "manual_edited": bool(row.manual_edited),
+    }
+
+
+def update_event(db: Session, art_code: str, **updates: Any) -> BuybackCancelRecord:
+    """手动编辑回购注销记录，编辑后同步不再覆盖解析字段。"""
+    event = db.get(BuybackCancelRecord, art_code)
+    if event is None or event.deleted:
+        raise LookupError("未找到该回购注销记录")
+    allowed = {
+        "symbol", "name", "purpose", "title", "notice_date",
+        "ratio_pct", "amount_yuan", "progress_pct", "progress", "url",
+    }
+    for field, value in updates.items():
+        if field not in allowed:
+            raise ValueError(f"不支持的字段：{field}")
+        if field in ("ratio_pct", "progress_pct", "amount_yuan"):
+            if value is None:
+                setattr(event, field, None)
+                continue
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{field} 必须是数字") from exc
+            if not math.isfinite(number) or number < 0:
+                raise ValueError(f"{field} 不能为负数")
+            if field != "amount_yuan" and number > 100:
+                raise ValueError(f"{field} 不能超过 100")
+            setattr(event, field, round(number, 4))
+        elif field == "progress":
+            if value not in _VALID_PROGRESS:
+                raise ValueError("未知的回购进度")
+            event.progress = value
+        elif field == "notice_date":
+            try:
+                day = datetime.strptime(str(value).strip()[:10], "%Y-%m-%d")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("公告日期格式应为 YYYY-MM-DD") from exc
+            event.notice_date = day - timedelta(hours=8)
+        else:
+            text = str(value or "").strip()
+            if field == "symbol":
+                if not text or len(text) > 16:
+                    raise ValueError("股票代码不能为空且不超过 16 位")
+            elif field == "name" and len(text) > 64:
+                raise ValueError("公司名称不超过 64 字")
+            elif field == "purpose" and len(text) > 128:
+                raise ValueError("回购用途不超过 128 字")
+            setattr(event, field, text)
+    event.manual_edited = True
+    db.commit()
+    db.refresh(event)
+    return event
+
+
+def delete_event(db: Session, art_code: str) -> None:
+    """删除整条回购注销记录（保留软删除标记，刷新公告时不复活）。"""
+    event = db.get(BuybackCancelRecord, art_code)
+    if event is None or event.deleted:
+        raise LookupError("未找到该回购注销记录")
+    event.deleted = True
+    db.commit()
+
+
 def list_events(db: Session, *, days: int = 30, limit: int = 50) -> dict[str, Any]:
     """按公司取最新一条公告（同日取阶段更靠后的），已完成注销的不统计。"""
     since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=max(1, int(days)))
@@ -343,6 +453,7 @@ def list_events(db: Session, *, days: int = 30, limit: int = 50) -> dict[str, An
         .filter(
             BuybackCancelRecord.notice_date >= since,
             BuybackCancelRecord.progress != "completed",
+            BuybackCancelRecord.deleted.is_(False),
         )
         .order_by(BuybackCancelRecord.notice_date.desc(), BuybackCancelRecord.art_code.desc())
         .limit(MAX_SCAN)
@@ -357,20 +468,7 @@ def list_events(db: Session, *, days: int = 30, limit: int = 50) -> dict[str, An
             continue
         seen.add(row.symbol)
         summary[row.progress] = summary.get(row.progress, 0) + 1
-        items.append(
-            {
-                "art_code": row.art_code,
-                "code": row.symbol,
-                "name": row.name,
-                "title": row.title,
-                "notice_date": _date_text(row.notice_date),
-                "ratio_pct": row.ratio_pct,
-                "amount_yuan": row.amount_yuan,
-                "progress_pct": row.progress_pct,
-                "progress": row.progress,
-                "url": row.url,
-            }
-        )
+        items.append(event_payload(row))
         if len(items) >= limit:
             break
     return {

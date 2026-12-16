@@ -375,6 +375,7 @@ export interface BuybackCancelEvent {
   art_code: string
   code: string
   name: string
+  purpose: string
   title: string
   notice_date: string
   ratio_pct: number | null
@@ -382,6 +383,20 @@ export interface BuybackCancelEvent {
   progress_pct: number | null
   progress: BuybackProgress
   url: string
+  manual_edited?: boolean
+}
+
+export interface BuybackCancelUpdatePayload {
+  symbol?: string | null
+  name?: string | null
+  purpose?: string | null
+  title?: string | null
+  notice_date?: string | null
+  ratio_pct?: number | null
+  amount_yuan?: number | null
+  progress_pct?: number | null
+  progress?: BuybackProgress | null
+  url?: string | null
 }
 
 export interface BuybackCancelPayload {
@@ -619,4 +634,21 @@ export const recommendationsApi = {
       method: 'POST',
       timeoutMs: 180000,
     }),
+
+  updateBuybackCancellation: (artCode: string, payload: BuybackCancelUpdatePayload) =>
+    fetchAPI<BuybackCancelEvent>(
+      `/recommendations/buyback-cancellations/${encodeURIComponent(artCode)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteBuybackCancellation: (artCode: string) =>
+    fetchAPI<{ ok: boolean }>(
+      `/recommendations/buyback-cancellations/${encodeURIComponent(artCode)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
 }

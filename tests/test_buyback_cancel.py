@@ -121,6 +121,21 @@ class TestParse:
         parsed = buyback.parse_buyback_text("关于变更回购股份用途并注销暨减少注册资本的公告", text)
         assert parsed["amount_yuan"] is None
 
+    def test_parse_purpose_explicit(self):
+        """正文明确披露回购用途时取披露值"""
+        text = "公司拟将回购股份用途由员工持股计划变更为注销并减少注册资本。"
+        parsed = buyback.parse_buyback_text("关于变更回购股份用途并注销的公告", text)
+        assert parsed["purpose"] == "注销并减少注册资本"
+
+    def test_parse_purpose_fallback_by_title(self):
+        """无明确披露时按公告类型归类用途"""
+        assert buyback.parse_buyback_text(
+            "关于回购注销部分限制性股票减少注册资本暨通知债权人的公告", ""
+        )["purpose"] == "限制性股票回购注销"
+        assert buyback.parse_buyback_text(
+            "关于变更回购股份用途并注销暨减少注册资本的公告", ""
+        )["purpose"] == "注销并减少注册资本"
+
 
 class TestProgress:
     def test_progress_against_range_upper_bound(self):
@@ -228,3 +243,83 @@ class TestSyncAndList:
         payload = buyback.list_events(db, days=30)
         assert [item["code"] for item in payload["items"]] == ["000002"]
         assert payload["summary"] == {"implementing": 1, "pending_agm": 0, "board": 0, "announced": 0}
+
+    def test_update_event_persists_and_sync_keeps_manual_edit(self, db, monkeypatch):
+        """手动编辑后字段落库，后续同步不再覆盖"""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        ann = _record("M1", "关于变更回购股份用途并注销的公告", days_ago=1)
+        db.add(ann)
+        db.add(
+            BuybackCancelRecord(
+                art_code="M1",
+                symbol="002669",
+                name="康达新材",
+                title=ann.title,
+                notice_date=ann.notice_date,
+                progress="announced",
+                purpose="回购股份注销",
+            )
+        )
+        db.commit()
+        event = buyback.update_event(
+            db,
+            "M1",
+            purpose="注销并减少注册资本",
+            ratio_pct=1.23,
+            amount_yuan=1000000,
+            progress_pct=80.5,
+            progress="board",
+        )
+        assert event.manual_edited is True
+        assert event.purpose == "注销并减少注册资本"
+        assert event.progress == "board"
+
+        monkeypatch.setattr(buyback, "fetch_fulltext", lambda art_code: "本次回购注销比例为9.99%。")
+        buyback.sync_records(db, days=30, limit=10)
+        db.refresh(event)
+        assert event.purpose == "注销并减少注册资本"
+        assert event.ratio_pct == 1.23
+        assert event.progress == "board"
+
+    def test_delete_event_hides_row_and_sync_does_not_restore(self, db, monkeypatch):
+        """删除整条记录后列表不展示，刷新公告也不会重新入库"""
+        ann = _record("D1", "关于变更回购股份用途并注销的公告", days_ago=1)
+        db.add(ann)
+        db.add(
+            BuybackCancelRecord(
+                art_code="D1",
+                symbol="002669",
+                name="康达新材",
+                title=ann.title,
+                notice_date=ann.notice_date,
+                progress="pending_agm",
+            )
+        )
+        db.commit()
+        buyback.delete_event(db, "D1")
+        assert buyback.list_events(db, days=30)["count"] == 0
+
+        monkeypatch.setattr(buyback, "fetch_fulltext", lambda art_code: "本次注销尚需股东大会审议。")
+        buyback.sync_records(db, days=30, limit=10)
+        assert buyback.list_events(db, days=30)["count"] == 0
+        assert db.get(BuybackCancelRecord, "D1").deleted is True
+
+    def test_update_event_validates_input(self, db):
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.add(
+            BuybackCancelRecord(
+                art_code="V1",
+                symbol="002669",
+                name="康达新材",
+                title="t",
+                notice_date=now,
+                progress="announced",
+            )
+        )
+        db.commit()
+        with pytest.raises(ValueError):
+            buyback.update_event(db, "V1", progress="unknown")
+        with pytest.raises(ValueError):
+            buyback.update_event(db, "V1", ratio_pct=150)
+        with pytest.raises(LookupError):
+            buyback.update_event(db, "MISSING", purpose="x")

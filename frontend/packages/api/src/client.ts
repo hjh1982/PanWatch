@@ -71,6 +71,8 @@ const API_ERROR_TEXT_EN: Record<string, string> = {
   board_code_required: 'Enter a sector code.',
   board_stocks_timeout: 'The sector-constituent data source timed out. Check the proxy and try again.',
   board_stocks_unavailable: 'Sector-constituent data is temporarily unavailable.',
+  buyback_cancel_invalid: 'Some submitted values are invalid. Check the form and try again.',
+  buyback_cancel_not_found: 'This buyback cancellation record could not be found.',
   channel_config_invalid: 'The notification channel configuration is invalid.',
   channel_not_found: 'The notification channel could not be found.',
   channel_test_failed: 'The test notification could not be sent.',
