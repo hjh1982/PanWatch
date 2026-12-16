@@ -75,7 +75,8 @@ def test_us_market_missing_items_marked_unavailable(monkeypatch):
     monkeypatch.setattr(mr, "_sina_hq", lambda codes: {})
     us, tech, cn = mr._fetch_us_market()
     assert all("暂未获取" in line for line in us + tech + cn)
-    assert len(us) == 3 and len(tech) == 6 and len(cn) == 4
+    assert len(us) == 3 and len(tech) == 7 and len(cn) == 4
+    assert any(line.startswith("Anthropic ") for line in tech)
 
 
 def test_commodities_change_pct(monkeypatch):
@@ -183,6 +184,81 @@ def test_hog_lines_include_price_ratio_and_sow(monkeypatch):
     assert lines[3] == "生猪行业动态：四川启动猪肉收储"
 
 
+def test_fx_uses_homepage_dollar_index_and_drops_us10y(monkeypatch):
+    """汇率区美元指数取首页商品行情接口，不再输出美债10年收益率。"""
+    from src.modules.market.api import market as market_api
+
+    monkeypatch.setattr(mr, "_sina_hq", lambda codes: {
+        "fx_susdcnh": ["", "7.10"],
+        "fx_susdcny": ["", "7.08"],
+    })
+    monkeypatch.setattr(market_api, "build_commodities", lambda: [
+        {"symbol": "USDX", "name": "美元指数", "current_price": 98.5, "change_pct": 0.12},
+    ])
+    lines = mr._fetch_fx()
+    assert lines[0].startswith("离岸人民币(USD/CNH) 7.10")
+    assert lines[1].startswith("在岸人民币(USD/CNY) 7.08")
+    assert lines[2] == "美元指数 98.50 (+0.12%)（来源：新浪行情）"
+    assert not any("美债" in line for line in lines)
+
+
+def test_fx_dollar_index_marked_unavailable(monkeypatch):
+    from src.modules.market.api import market as market_api
+
+    monkeypatch.setattr(mr, "_sina_hq", lambda codes: {})
+    monkeypatch.setattr(market_api, "build_commodities", lambda: [])
+    lines = mr._fetch_fx()
+    assert lines[-1] == "美元指数 暂未获取"
+
+
+def test_aluminum_inventory_uses_statistics_data(monkeypatch):
+    """电解铝社会库存取统计数据「铝锭库存」分组，不再抓 akshare 库存。"""
+    from src.modules.market import aluminum_inventory_service
+    from src.platform.persistence import database
+
+    class FakeSession:
+        def close(self):
+            pass
+
+    captured = {}
+
+    def fake_payload(db, group_id, days):
+        captured["group_id"] = group_id
+        return {
+            "metrics": [
+                {
+                    "id": "social",
+                    "latest": 53.1,
+                    "latest_date": "2026-10-22",
+                    "delta": -3.5,
+                }
+            ]
+        }
+
+    monkeypatch.setattr(database, "SessionLocal", FakeSession)
+    monkeypatch.setattr(aluminum_inventory_service, "get_curve_payload", fake_payload)
+    lines = mr._fetch_aluminum_inventory()
+    assert captured["group_id"] == "aluminumInventory"
+    assert lines == ["社会库存 53.1 万吨（2026-10-22，较上期 -3.5 万吨，来源：Mysteel）"]
+
+
+def test_aluminum_inventory_marked_unavailable_without_social(monkeypatch):
+    from src.modules.market import aluminum_inventory_service
+    from src.platform.persistence import database
+
+    class FakeSession:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(database, "SessionLocal", FakeSession)
+    monkeypatch.setattr(
+        aluminum_inventory_service,
+        "get_curve_payload",
+        lambda db, group_id, days: {"metrics": []},
+    )
+    assert mr._fetch_aluminum_inventory() == ["社会库存 暂未获取"]
+
+
 def test_collect_skips_non_trading_day(monkeypatch):
     """非交易日直接跳过，不发起任何抓取，也不刷新统计数据。"""
     monkeypatch.setattr(mr, "is_trading_day", lambda market: False)
@@ -260,7 +336,7 @@ def test_build_prompt_contains_all_sections():
     """Prompt 包含全部数据分区，系统提示词内置于代码。"""
     system, user = mr.MorningReportAgent().build_prompt(_sample_data(), _context())
     assert "A股盘前策略分析师" in system
-    for section in ["隔夜美股", "商品", "汇率与利率", "亚太早盘", "国内快讯", "A股昨日", "动力煤", "电解铝", "生猪"]:
+    for section in ["隔夜美股", "商品", "汇率", "亚太早盘", "国内快讯", "A股昨日", "动力煤", "电解铝", "生猪"]:
         assert section in user
     assert "测试快讯" in user
 

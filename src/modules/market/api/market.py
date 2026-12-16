@@ -237,7 +237,7 @@ def _parse_sina_nf(text: str) -> dict[str, dict]:
     return out
 
 
-def _build_commodities() -> list[dict]:
+def build_commodities() -> list[dict]:
     groups: dict[str, list[str]] = {}
     for item in COMMODITIES:
         groups.setdefault(item["source"], []).append(item["quote_symbol"])
@@ -276,7 +276,7 @@ async def get_commodities():
     cached = _COMM_CACHE.get("commodities")
     if cached and now - cached[0] < _COMM_CACHE_TTL_S:
         return cached[1]
-    result = await asyncio.to_thread(_build_commodities)
+    result = await asyncio.to_thread(build_commodities)
     _COMM_CACHE["commodities"] = (now, result)
     return result
 

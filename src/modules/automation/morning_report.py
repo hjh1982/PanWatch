@@ -32,7 +32,7 @@ SYSTEM_PROMPT = """你是A股盘前策略分析师。以下是程序抓取的真
 **一、隔夜全球市场**
 · 美股：三大指数涨跌幅，科技股与中概股含涨跌幅与影响简析
 · 商品：金/油/铜涨跌幅与影响简析
-· 汇率：离岸/在岸人民币、美元指数、美债10年（缺失标暂未获取）
+· 汇率：离岸/在岸人民币、美元指数（缺失标暂未获取）
 · 日经225：涨跌幅与影响简析
 
 **二、盘前必读新闻**
@@ -40,7 +40,7 @@ SYSTEM_PROMPT = """你是A股盘前策略分析师。以下是程序抓取的真
 
 **三、昨日A股复盘**
 · 两融：两融余额与较前日变化、融资余额、融券余额（缺失标暂未获取）
-· 成交与情绪：成交额、领涨领跌板块、ETF份额变化（50ETF/300ETF/创业板ETF）、情绪
+· 成交与情绪：成交额、领涨领跌板块、情绪
 
 **四、商品与产业**
 · 动力煤：CCI价格、矿难/事故、行业政策与监管风向
@@ -59,7 +59,8 @@ _ZHIBO_HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.
 
 US_INDICES = [("gb_dia", "道琼斯"), ("gb_qqq", "纳斯达克100"), ("gb_spy", "标普500")]
 US_TECHS = [("gb_nvda", "英伟达"), ("gb_aapl", "苹果"), ("gb_msft", "微软"),
-            ("gb_tsla", "特斯拉"), ("gb_googl", "谷歌"), ("gb_amd", "AMD")]
+            ("gb_tsla", "特斯拉"), ("gb_googl", "谷歌"), ("gb_amd", "AMD"),
+            ("gb_ant", "Anthropic")]
 CN_STOCKS = [("gb_baba", "阿里巴巴"), ("gb_pdd", "拼多多"), ("gb_jd", "京东"), ("gb_ntes", "网易")]
 
 
@@ -116,25 +117,20 @@ def _fetch_fx():
     cnh, cny = d.get("fx_susdcnh"), d.get("fx_susdcny")
     lines.append(f"离岸人民币(USD/CNH) {cnh[1]}（来源：新浪行情）" if cnh and cnh[1] else "离岸人民币 暂未获取")
     lines.append(f"在岸人民币(USD/CNY) {cny[1]}（来源：新浪行情）" if cny and cny[1] else "在岸人民币 暂未获取")
-    lines.append("美元指数 暂未获取")
-    r = market_get(
-        "https://push2.eastmoney.com/api/qt/ulist.np/get",
-        host_key="push2.eastmoney.com",
-        params={"fltt": "2", "fields": "f2,f3,f12,f14", "secids": "1.US10Y"},
-        headers={"User-Agent": "Mozilla/5.0"}, parse="json", force_ipv4=True,
-        trust_env=False, log_label="晨报美债收益率",
-    )
-    if r and r.get("data") and r["data"].get("f2"):
-        lines.append(f"美债10年期收益率 {r['data']['f2']}%（来源：东财）")
+    try:
+        from src.modules.market.api import market as market_api
+
+        quotes = market_api.build_commodities()
+        usdx = next((q for q in quotes if q.get("symbol") == "USDX"), None)
+    except Exception:
+        logger.exception("晨报读取美元指数失败")
+        usdx = None
+    if usdx and usdx.get("current_price") is not None:
+        pct = usdx.get("change_pct")
+        change = f" ({pct:+.2f}%)" if pct is not None else ""
+        lines.append(f"美元指数 {usdx['current_price']:.2f}{change}（来源：新浪行情）")
     else:
-        try:
-            import akshare as ak
-            start = (datetime.date.today() - datetime.timedelta(days=30)).strftime("%Y%m%d")
-            b = ak.bond_zh_us_rate(start_date=start).dropna(subset=["美国国债收益率10年"])
-            row = b.iloc[-1]
-            lines.append(f"美债10年期收益率 {row['美国国债收益率10年']}%（来源：中国债券信息网）")
-        except Exception:
-            lines.append("美债10年期收益率 暂未获取")
+        lines.append("美元指数 暂未获取")
     return lines
 
 
@@ -246,13 +242,6 @@ def _fetch_a_share():
             lines.append("领跌行业：" + "、".join(sec.tail(5)["板块"]))
         except Exception:
             lines.append("行业板块 暂未获取")
-    try:
-        em = ak.fund_etf_spot_em()
-        for code, name in [("510050", "50ETF"), ("510300", "300ETF"), ("159915", "创业板ETF")]:
-            r = em[em["代码"] == code].iloc[0]
-            lines.append(f"{name} 份额 {r['最新份额']/1e8:.2f}亿 涨跌 {r['涨跌幅']}%")
-    except Exception:
-        lines.append("ETF份额 暂未获取")
     return lines
 
 
@@ -344,6 +333,34 @@ def _fetch_hog() -> list[str]:
     return lines
 
 
+def _fetch_aluminum_inventory() -> list[str]:
+    """电解铝社会库存取自统计数据「铝锭库存」分组（Mysteel）。"""
+    from src.modules.market import aluminum_inventory_service
+    from src.platform.persistence.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        payload = aluminum_inventory_service.get_curve_payload(
+            db, aluminum_inventory_service.ALUMINUM_INVENTORY_GROUP_ID, 30
+        )
+    except Exception:
+        logger.exception("晨报读取铝锭库存失败")
+        return ["社会库存 暂未获取"]
+    finally:
+        db.close()
+    metrics = {metric.get("id"): metric for metric in payload.get("metrics") or []}
+    social = metrics.get("social")
+    if not social:
+        return ["社会库存 暂未获取"]
+    change = ""
+    if social.get("delta") is not None:
+        change = f"，较上期 {social['delta']:+.1f} 万吨"
+    return [
+        f"社会库存 {social['latest']:.1f} 万吨"
+        f"（{social.get('latest_date') or '暂未获取'}{change}，来源：Mysteel）"
+    ]
+
+
 def _fetch_commodity_industry():
     coal, alu = _fetch_coal_from_db(), []
     # 矿难与行业政策 — 从新闻快讯搜关键词
@@ -363,13 +380,7 @@ def _fetch_commodity_industry():
             alu.append("沪铝：暂未获取")
     except Exception:
         alu.append("沪铝：暂未获取")
-    try:
-        import akshare as ak
-        inv = ak.futures_inventory_em(symbol="沪铝")
-        r = inv.iloc[-1]
-        alu.append(f"社会库存 {r['库存']} 吨，较前日 {r['增减']:+} 吨")
-    except Exception:
-        alu.append("沪铝社会库存：暂未获取")
+    alu.extend(_fetch_aluminum_inventory())
     # 铝行业监管风向 — 搜新闻
     try:
         hits = _fetch_keyword_news(72, ["电解铝", "铝", "铝价", "铝业", "氧化铝", "有色行业", "有色金属"], 2)
@@ -436,7 +447,7 @@ class MorningReportAgent(BaseAgent):
             "重点科技股：" + "；".join(data["tech"]),
             "中概股：" + "；".join(data["cn"]),
             "== 商品（新浪行情）== 纽约黄金/纽约原油/美铜/伦敦金现货：" + "；".join(data["comm"]),
-            "== 汇率与利率 ==", *data["fx"],
+            "== 汇率 ==", *data["fx"],
             "== 亚太早盘 ==", data["nikkei"],
             "== 国内快讯（新浪7x24，近24h）==", *data["news"],
             "== A股昨日复盘 ==", *data["ashare"],
