@@ -1,7 +1,8 @@
 """组合 vs 基准对比(M2):超额收益 / 信息比率 / 相对回撤 + 归一化净值曲线。
 
-净值序列由各持仓的日K(KlineCollector,带缓存)按**当前持仓量**重构 —— 近似假设
-区间内持仓不变(忽略区间内加减仓),用于"当前这篮子相对大盘"的对比视角。
+净值序列由各持仓的日K(KlineCollector,带缓存)按**当前持仓量**重构,并加入启用账户的
+可用资金(现金,按当前余额恒定计入,不假设区间内出入金) → 每日总资产;组合收益按逐日
+收益率连乘(时间加权 TWR),即「含现金的总资产」口径。持仓仍假设区间内数量不变。
 基准默认沪深300;指数需显式腾讯前缀(cn_symbol 会把 000300 误判成 sz)。
 """
 
@@ -80,8 +81,9 @@ def compute_benchmark_metrics(
     *,
     annualize: int = _ANNUALIZE,
 ) -> dict | None:
-    """两条等长、按日期对齐的净值序列 → 对比指标 + 归一化曲线(归一到 100)。
+    """总资产序列 → 对比指标 + 归一化曲线(归一到 100)。
 
+    组合收益按逐日收益连乘(时间加权 TWR);无外部出入金时等价于期末/期初总资产 - 1。
     无效(长度 <2 / 不等长 / 起点非正)返回 None。
     """
     n = len(portfolio_values)
@@ -93,11 +95,16 @@ def compute_benchmark_metrics(
 
     pnorm = [v / p0 * 100 for v in portfolio_values]
     bnorm = [v / b0 * 100 for v in benchmark_values]
-    port_return = portfolio_values[-1] / p0 - 1
-    bench_return = benchmark_values[-1] / b0 - 1
 
     rp = [portfolio_values[i] / portfolio_values[i - 1] - 1 for i in range(1, n)]
     rb = [benchmark_values[i] / benchmark_values[i - 1] - 1 for i in range(1, n)]
+    port_growth = 1.0
+    bench_growth = 1.0
+    for a, b in zip(rp, rb):
+        port_growth *= 1 + a
+        bench_growth *= 1 + b
+    port_return = port_growth - 1
+    bench_return = bench_growth - 1
     excess_daily = [a - b for a, b in zip(rp, rb)]
     mean_excess = sum(excess_daily) / len(excess_daily)
     var = sum((x - mean_excess) ** 2 for x in excess_daily) / len(excess_daily)
@@ -161,15 +168,46 @@ def _ffill_closes(bars: list[KlineData], dates: list[str]) -> list[float]:
     return out
 
 
+def _align_window(
+    holding_series: list[tuple[dict, list[KlineData], str]],
+    bench_dates: list[str],
+) -> tuple[list[tuple[dict, list[KlineData], str]], list[dict], list[str]] | None:
+    """按基准交易日对齐持仓序列 → (kept, excluded_items, dates);数据不足返回 None。
+
+    所有保留持仓都有数据的起点,避免早期缺数导致失真;覆盖极差的单只持仓(坏源/新股)
+    不否决整个窗口:保底窗口 = max(10, 基准天数一半),覆盖不到保底窗口起点的剔除。
+    """
+    min_window = max(10, len(bench_dates) // 2)
+    floor_date = bench_dates[-min_window] if len(bench_dates) >= min_window else bench_dates[0]
+    kept = [hs for hs in holding_series if hs[2] <= floor_date]
+    excluded_items = [hs[0] for hs in holding_series if hs[2] > floor_date]
+    if not kept:
+        return None
+    start_date = max(hs[2] for hs in kept)
+    dates = [d for d in bench_dates if d >= start_date]
+    if len(dates) < 2:
+        return None
+    return kept, excluded_items, dates
+
+
+def _static_assets(cash: float, excluded_items: list[dict]) -> float:
+    """现金 + 被剔除持仓的当前市值(按恒定资产计入总资产,不随行情波动)。"""
+    return max(0.0, float(cash)) + sum(
+        max(0.0, float(h.get("market_value") or 0.0)) for h in excluded_items
+    )
+
+
 def build_portfolio_benchmark(
     holdings: list[dict],
     *,
     days: int = 60,
     benchmark_code: str = DEFAULT_BENCHMARK,
+    cash: float = 0.0,
     kline_fetch=None,
 ) -> dict | None:
-    """holdings: [{symbol, market, quantity, fx}] → 基准对比结果(含归一化曲线)。
+    """holdings: [{symbol, market, quantity, fx}] → 含现金的总资产基准对比结果。
 
+    cash 为启用账户可用资金(CNY),按当前余额恒定计入总资产;区间内持仓按当前数量重构。
     kline_fetch(symbol, market) -> list[KlineData];默认用 KlineCollector(带缓存)。
     """
     bench_dates, bench_closes = _fetch_benchmark_series(benchmark_code, days)
@@ -193,21 +231,14 @@ def build_portfolio_benchmark(
         return None
 
     # 所有持仓都有数据的起点,避免早期持仓缺数导致 NAV 失真;
-    # 但覆盖极差的单只持仓(坏源/新股,只有最近 1-2 根)不许一票否决整个窗口:
-    # 保底窗口 = max(10, 基准天数一半),覆盖不到保底窗口起点的持仓剔除出 NAV(记入 excluded)。
-    min_window = max(10, len(bench_dates) // 2)
-    floor_date = bench_dates[-min_window] if len(bench_dates) >= min_window else bench_dates[0]
-    kept = [hs for hs in holding_series if hs[2] <= floor_date]
-    excluded = [hs[0]["symbol"] for hs in holding_series if hs[2] > floor_date]
-    if not kept:
+    # 但覆盖极差的单只持仓(坏源/新股,只有最近 1-2 根)不许一票否决整个窗口。
+    aligned = _align_window(holding_series, bench_dates)
+    if aligned is None:
         return None
+    kept, excluded_items, dates = aligned
+    excluded = [h["symbol"] for h in excluded_items]
 
-    start_date = max(hs[2] for hs in kept)
-    dates = [d for d in bench_dates if d >= start_date]
-    if len(dates) < 2:
-        return None
-
-    nav = [0.0] * len(dates)
+    nav = [_static_assets(cash, excluded_items)] * len(dates)
     for h, bars, _ in kept:
         closes = _ffill_closes(bars, dates)
         qfx = float(h.get("quantity", 0)) * float(h.get("fx", 1.0))
@@ -220,6 +251,8 @@ def build_portfolio_benchmark(
     if metrics:
         metrics["benchmark_code"] = benchmark_code
         metrics["benchmark_label"] = benchmark_label(benchmark_code)
+        metrics["basis"] = "total_assets_twr"
+        metrics["cash"] = round(max(0.0, float(cash)), 2)
         if excluded:
             # 覆盖不足被剔除的持仓(如坏源/新股),供上层展示"基于 N-x 只计算"
             metrics["excluded"] = excluded
@@ -231,11 +264,13 @@ def build_attribution(
     *,
     days: int = 60,
     benchmark_code: str = DEFAULT_BENCHMARK,
+    cash: float = 0.0,
     kline_fetch=None,
 ) -> list[dict]:
-    """近 days 日各持仓对组合收益的贡献(weight×return),按贡献降序。
+    """近 days 日各持仓对总资产收益的贡献(总资产口径权重×区间收益),按贡献降序。
 
-    contribution_i ≈ 起始权重_i × 区间收益_i;和≈组合收益。用于"谁拖累/贡献"。
+    权重分母 = 持仓起始市值 + 现金 + 被剔除持仓当前市值;现金收益计 0。
+    contribution_i ≈ 总资产起始权重_i × 区间收益_i;和≈含现金组合收益。用于"谁拖累/贡献"。
     """
     bench_dates, _ = _fetch_benchmark_series(benchmark_code, days)
     if len(bench_dates) < 2:
@@ -257,26 +292,27 @@ def build_attribution(
     if not series:
         return []
 
-    start_date = max(s[2] for s in series)
-    dates = [d for d in bench_dates if d >= start_date]
-    if len(dates) < 2:
+    aligned = _align_window(series, bench_dates)
+    if aligned is None:
         return []
+    kept, excluded_items, dates = aligned
 
-    tmp = []
     nav_start = 0.0
-    for h, bars, _ in series:
+    tmp = []
+    for h, bars, _ in kept:
         closes = _ffill_closes(bars, dates)
         qfx = float(h.get("quantity", 0)) * float(h.get("fx", 1.0))
         v_start = closes[0] * qfx
         nav_start += v_start
         r = (closes[-1] / closes[0] - 1) if closes[0] > 0 else 0.0
         tmp.append((h, v_start, r))
-    if nav_start <= 0:
+    total_start = nav_start + _static_assets(cash, excluded_items)
+    if total_start <= 0:
         return []
 
     rows = []
     for h, v_start, r in tmp:
-        w = v_start / nav_start
+        w = v_start / total_start
         rows.append(
             {
                 "symbol": h["symbol"],

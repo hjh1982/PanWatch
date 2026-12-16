@@ -54,7 +54,7 @@ def test_benchmark_result_cached(db, monkeypatch):
     _add_position(db, "600519", 100)
     calls = {"n": 0}
 
-    def fake_build(holdings, days=60, benchmark_code="000300"):
+    def fake_build(holdings, days=60, benchmark_code="000300", **kwargs):
         calls["n"] += 1
         return {"excess_return": 1.23}
 
@@ -103,12 +103,32 @@ def test_benchmark_cache_invalidates_on_holdings_change(db, monkeypatch):
     assert calls["n"] == 2, "持仓变化后缓存应失效"
 
 
+def test_benchmark_cache_invalidates_on_cash_change(db, monkeypatch):
+    """现金(可用资金)变化会改变总资产口径结果,缓存指纹应失效重算。"""
+    _add_position(db, "600519", 100)
+    calls = {"n": 0}
+
+    def fake_build(*a, **k):
+        calls["n"] += 1
+        return {"excess_return": float(calls["n"])}
+
+    monkeypatch.setattr(accounts_api, "_gather_holdings", lambda d: list(_HOLDINGS))
+    monkeypatch.setattr(pb, "build_portfolio_benchmark", fake_build)
+
+    accounts_api.portfolio_benchmark(db=db)  # 现金 0
+    acc = db.query(M.Account).first()
+    acc.available_funds = 500.0
+    db.commit()
+    accounts_api.portfolio_benchmark(db=db)  # 现金变化 → 应重算
+    assert calls["n"] == 2
+
+
 def test_attribution_result_cached(db, monkeypatch):
     """归因结果同样按持仓指纹缓存。"""
     _add_position(db, "600519", 100)
     calls = {"n": 0}
 
-    def fake_attr(holdings, days=60, benchmark_code="000300"):
+    def fake_attr(holdings, days=60, benchmark_code="000300", **kwargs):
         calls["n"] += 1
         return [{"symbol": "600519", "contribution_pct": 1.0}]
 
@@ -119,3 +139,23 @@ def test_attribution_result_cached(db, monkeypatch):
     r2 = accounts_api.portfolio_attribution(db=db)
     assert calls["n"] == 1, f"第二次应命中缓存,实际 {calls['n']} 次"
     assert r1 == r2
+
+
+def test_attribution_cache_invalidates_on_cash_change(db, monkeypatch):
+    """现金变化改变总资产口径权重,归因缓存也应失效重算。"""
+    _add_position(db, "600519", 100)
+    calls = {"n": 0}
+
+    def fake_attr(*a, **k):
+        calls["n"] += 1
+        return [{"symbol": "600519", "contribution_pct": float(calls["n"])}]
+
+    monkeypatch.setattr(accounts_api, "_gather_holdings", lambda d: list(_HOLDINGS))
+    monkeypatch.setattr(pb, "build_attribution", fake_attr)
+
+    accounts_api.portfolio_attribution(db=db)
+    acc = db.query(M.Account).first()
+    acc.available_funds = 500.0
+    db.commit()
+    accounts_api.portfolio_attribution(db=db)
+    assert calls["n"] == 2

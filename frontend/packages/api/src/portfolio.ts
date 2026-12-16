@@ -35,6 +35,10 @@ export interface PortfolioBenchmark {
   days?: number
   benchmark_code?: string
   benchmark_label?: string
+  /** 口径标识: total_assets_twr = 含现金总资产 + 时间加权收益 */
+  basis?: string
+  /** 计入总资产的现金(启用账户可用资金, CNY) */
+  cash?: number
   curve?: BenchmarkCurvePoint[]
 }
 

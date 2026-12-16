@@ -1011,6 +1011,16 @@ def _holdings_signature(db: Session) -> str:
     return ";".join(f"{sid}:{agg[sid]:g}" for sid in sorted(agg))
 
 
+def _enabled_available_funds(db: Session) -> float:
+    """启用账户可用资金合计(CNY,即总资产口径中的现金部分)。"""
+    return float(
+        db.query(func.coalesce(func.sum(Account.available_funds), 0.0))
+        .filter(Account.enabled == True)  # noqa: E712
+        .scalar()
+        or 0.0
+    )
+
+
 def _gather_holdings(db: Session, account_id: int | None = None) -> list[dict]:
     """汇总启用账户的真实持仓为统一列表(CNY 市值/浮盈 + fx),多账户同股合并。
 
@@ -1135,7 +1145,7 @@ def portfolio_diagnostics(db: Session = Depends(get_db)):
 def portfolio_benchmark(
     days: int = 60, benchmark: str = "000300", db: Session = Depends(get_db)
 ):
-    """真实持仓组合 vs 基准:超额收益/信息比率/相对回撤 + 归一化净值曲线。"""
+    """真实持仓组合 vs 基准:含现金总资产口径的时间加权收益/信息比率/相对回撤 + 归一化净值曲线。"""
     from src.modules.portfolio.portfolio_benchmark import (
         DEFAULT_BENCHMARK,
         build_portfolio_benchmark,
@@ -1146,7 +1156,8 @@ def portfolio_benchmark(
     sig = _holdings_signature(db)
     if not sig:
         return {"empty": True, "reason": "no_holdings"}
-    ckey = f"bench:{days}:{bcode}:{sig}"
+    cash = _enabled_available_funds(db)
+    ckey = f"bench:{days}:{bcode}:{cash:.2f}:{sig}"
     cached = _PORTFOLIO_RESULT_CACHE.get(ckey)
     if cached is not None:
         return cached
@@ -1154,7 +1165,7 @@ def portfolio_benchmark(
     holdings = _gather_holdings(db)
     if not holdings:
         return {"empty": True, "reason": "no_holdings"}
-    res = build_portfolio_benchmark(holdings, days=days, benchmark_code=bcode)
+    res = build_portfolio_benchmark(holdings, days=days, benchmark_code=bcode, cash=cash)
     if not res:
         # 失败/数据不足不缓存,下轮可重试(由 K 线负缓存兜住打爆)
         return {"empty": True, "reason": "insufficient_data"}
@@ -1275,7 +1286,7 @@ def portfolio_todos(db: Session = Depends(get_db)):
 
 @router.get("/portfolio/attribution")
 def portfolio_attribution(days: int = 60, benchmark: str = "000300", db: Session = Depends(get_db)):
-    """近 days 日各持仓对组合收益的贡献(谁拖累/贡献),降序。"""
+    """近 days 日各持仓对总资产收益的贡献(总资产口径权重,含现金),降序。"""
     from src.modules.portfolio.portfolio_benchmark import DEFAULT_BENCHMARK, build_attribution
 
     days = max(20, min(int(days), 250))
@@ -1283,7 +1294,8 @@ def portfolio_attribution(days: int = 60, benchmark: str = "000300", db: Session
     sig = _holdings_signature(db)
     if not sig:
         return {"items": []}
-    ckey = f"attr:{days}:{bcode}:{sig}"
+    cash = _enabled_available_funds(db)
+    ckey = f"attr:{days}:{bcode}:{cash:.2f}:{sig}"
     cached = _PORTFOLIO_RESULT_CACHE.get(ckey)
     if cached is not None:
         return cached
@@ -1291,7 +1303,7 @@ def portfolio_attribution(days: int = 60, benchmark: str = "000300", db: Session
     holdings = _gather_holdings(db)
     if not holdings:
         return {"items": []}
-    items = build_attribution(holdings, days=days, benchmark_code=bcode)
+    items = build_attribution(holdings, days=days, benchmark_code=bcode, cash=cash)
     result = {"items": items}
     if items:  # 空结果不缓存,下轮可重试
         _PORTFOLIO_RESULT_CACHE.set(ckey, result)
@@ -1304,9 +1316,7 @@ def _gather_account_totals(db: Session, *, market_value: float) -> dict:
     Reuse the already-valued holdings instead of fetching quotes a second time.
     Non-positive equity has no meaningful exposure ratio (not zero exposure).
     """
-    cash = float(db.query(func.sum(Account.available_funds)).filter(
-        Account.enabled == True  # noqa: E712
-    ).scalar() or 0.0)
+    cash = _enabled_available_funds(db)
     total = market_value + cash
     return {
         "available_funds": round(cash, 2),
@@ -1329,8 +1339,8 @@ def _prepare_portfolio_review(model_id, bind):
 
         diag = diagnose_positions(holdings)
         totals = _gather_account_totals(db, market_value=diag["total_market_value"])
-        bench = build_portfolio_benchmark(holdings, days=60) or {}
-        attr = build_attribution(holdings, days=60)
+        bench = build_portfolio_benchmark(holdings, days=60, cash=totals["available_funds"]) or {}
+        attr = build_attribution(holdings, days=60, cash=totals["available_funds"])
         top = attr[:3]
         worst = list(reversed(attr[-3:])) if len(attr) > 3 else []
 

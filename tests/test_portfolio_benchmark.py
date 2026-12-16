@@ -91,6 +91,44 @@ def test_build_portfolio_benchmark_with_mocked_fetch(monkeypatch):
     assert res["relative_drawdown"] < 0
 
 
+def test_build_benchmark_includes_cash_in_total_assets(monkeypatch):
+    """含现金总资产口径:持仓翻倍被现金摊薄为总资产收益 50%,而非持仓收益 100%。"""
+    dates = ["2026-01-02", "2026-01-03", "2026-01-04"]
+    monkeypatch.setattr(
+        pb, "_fetch_benchmark_series", lambda code, days: (dates, [100.0, 100.0, 100.0])
+    )
+
+    def fake_fetch(symbol, market):
+        return _bars([(dates[0], 10.0), (dates[1], 10.0), (dates[2], 20.0)])
+
+    res = pb.build_portfolio_benchmark(
+        [{"symbol": "600519", "market": "CN", "quantity": 10, "fx": 1.0}],
+        days=60,
+        benchmark_code="000300",
+        cash=100.0,
+        kline_fetch=fake_fetch,
+    )
+    assert res is not None
+    assert res["basis"] == "total_assets_twr"
+    assert res["cash"] == 100.0
+    # 期初 100 市值 + 100 现金 = 200,期末 200 + 100 = 300 → +50%
+    assert res["portfolio_return"] == 50.0
+    assert res["benchmark_return"] == 0.0
+    assert res["excess_return"] == 50.0
+    assert res["curve"][0]["portfolio"] == 100.0
+    assert res["curve"][-1]["portfolio"] == 150.0
+
+
+def test_metrics_returns_are_time_weighted(monkeypatch):
+    """时间加权收益:逐日收益连乘,与总资产期末/期初比值一致。"""
+    m = pb.compute_benchmark_metrics(
+        ["d1", "d2", "d3"], [200.0, 210.0, 300.0], [100.0, 100.0, 100.0]
+    )
+    assert m is not None
+    assert m["portfolio_return"] == 50.0
+    assert m["excess_return"] == 50.0
+
+
 def test_build_benchmark_excludes_poor_coverage_holding(monkeypatch):
     """单只覆盖极差的持仓(坏源只回最近1根)被剔除并记入 excluded,不再一票否决基准对比。"""
     dates = [f"2026-01-{d:02d}" for d in range(2, 14)]  # 12 个交易日
