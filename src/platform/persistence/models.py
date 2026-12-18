@@ -1825,3 +1825,57 @@ class ReportPage(Base):
     title = Column(String(200), nullable=False)
     html = Column(Text, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
+
+
+class EtfNavSnapshot(Base):
+    """ETF 单位净值（元/份），用于把份额换算为规模与估算净申购金额。"""
+
+    __tablename__ = "etf_nav_snapshots"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "code", name="uq_etf_nav_date_code"),
+        Index("ix_etf_nav_code_date", "code", "trade_date"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    trade_date = Column(String(10), nullable=False)
+    code = Column(String(16), nullable=False)
+    nav = Column(Float, nullable=False)
+    fetched_at = Column(DateTime, server_default=func.now())
+
+
+class NationalTeamAlert(Base):
+    """国家队 ETF 监控异动记录（盘中放量/溢价、盘后份额异动）。"""
+
+    __tablename__ = "national_team_alerts"
+    __table_args__ = (
+        Index("ix_national_team_alerts_triggered_at", "triggered_at"),
+        Index("ix_national_team_alerts_code_time", "code", "triggered_at"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    alert_date = Column(String(10), nullable=False)
+    triggered_at = Column(DateTime, nullable=False)
+    code = Column(String(16), nullable=False)
+    name = Column(String(128))
+    kind = Column(String(32), nullable=False)  # volume / premium / daily_share
+    message = Column(Text, nullable=False)
+    detail = Column(JSON, default=dict)
+    notified = Column(Boolean, default=False)
+    notify_error = Column(String(256), default="")
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class MemoryComputeSnapshot(Base):
+    """内存与算力日度快照：按日累积 GPU 租价与紧张度指数，以计算 7/30 日变化。"""
+
+    __tablename__ = "memory_compute_snapshots"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "source", name="uq_memory_compute_date_source"),
+        Index("ix_memory_compute_source_date", "source", "trade_date"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    trade_date = Column(String(10), nullable=False)
+    source = Column(String(32), nullable=False)  # gpu / tightness
+    payload = Column(JSON, nullable=False)
+    fetched_at = Column(DateTime, server_default=func.now())

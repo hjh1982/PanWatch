@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from src.modules.market import (
     coal_price_service,
     dividend_watch_service,
+    national_team_service,
     us_compare_service,
 )
 from src.modules.market.etf_share_service import catalog_payload
@@ -71,6 +72,45 @@ async def etf_share_refresh(
         )
     except ValueError as exc:
         raise api_error(400, "etf_share_group_invalid", "未知的 ETF 分组") from exc
+
+
+class NationalTeamConfigCommand(BaseModel):
+    enabled: bool | None = None
+    intraday_alerts: bool | None = None
+    post_close_alerts: bool | None = None
+    volume_ratio_threshold: float | None = None
+    premium_threshold_pct: float | None = None
+    min_turnover_yi: float | None = None
+    daily_net_buy_threshold_yi: float | None = None
+    cooldown_minutes: int | None = None
+
+
+@router.get("/national-team/live")
+async def national_team_live(db: Session = Depends(get_db)):
+    return await asyncio.to_thread(lambda: national_team_service.live_payload(db))
+
+
+@router.put("/national-team/config")
+async def national_team_config(
+    command: NationalTeamConfigCommand,
+    db: Session = Depends(get_db),
+):
+    updates = {
+        key: value
+        for key, value in command.model_dump(exclude_unset=True).items()
+        if value is not None
+    }
+    try:
+        return await asyncio.to_thread(
+            lambda: national_team_service.save_config(db, updates)
+        )
+    except ValueError as exc:
+        raise api_error(400, "national_team_config_invalid", str(exc)) from exc
+
+
+@router.post("/national-team/test-notify")
+async def national_team_test_notify(db: Session = Depends(get_db)):
+    return await national_team_service.send_test_notification(db)
 
 
 @router.get("/us-compare")

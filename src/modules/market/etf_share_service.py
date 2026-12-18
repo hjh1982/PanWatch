@@ -69,6 +69,20 @@ class GroupDef:
     venue: str = "SSE"
 
 
+NATIONAL_TEAM_FUNDS: tuple[FundDef, ...] = (
+    FundDef("510300", "沪深300ETF华泰柏瑞"),
+    FundDef("510310", "沪深300ETF易方达"),
+    FundDef("510330", "沪深300ETF华夏"),
+    FundDef("159919", "沪深300ETF嘉实", venue="SZSE"),
+    FundDef("510050", "上证50ETF华夏"),
+    FundDef("510500", "中证500ETF南方"),
+    FundDef("512100", "中证1000ETF南方"),
+    FundDef("159845", "中证1000ETF华夏", venue="SZSE"),
+    FundDef("159915", "创业板ETF易方达", venue="SZSE"),
+    FundDef("588000", "科创50ETF华夏"),
+    FundDef("588080", "科创50ETF易方达"),
+)
+
 GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="hs300",
@@ -161,6 +175,19 @@ GROUPS: tuple[GroupDef, ...] = (
             FundDef("159652", "有色ETF汇添富", venue="SZSE"),
             FundDef("512940", "有色ETF华安"),
         ),
+    ),
+    GroupDef(
+        id="nationalTeam",
+        label="国家队 ETF",
+        category="market",
+        accent="#d97706",
+        funds=NATIONAL_TEAM_FUNDS,
+    ),
+    GroupDef(
+        id="memoryCompute",
+        label="内存与算力",
+        category="market",
+        accent="#6366f1",
     ),
     GroupDef(
         id="margin",

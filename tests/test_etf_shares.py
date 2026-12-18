@@ -297,6 +297,7 @@ def test_目录返回完整页签结构():
         "kc50",
         "dividend",
         "nonferrous",
+        "nationalTeam",
         "margin",
         "usCompare",
         "coalPrice",
@@ -316,6 +317,7 @@ def test_目录返回完整页签结构():
         "hydropower",
         "threeGorges",
         "hogCycle",
+        "memoryCompute",
     }
     assert [fund["code"] for fund in groups["hs300"]["funds"]] == [
         "510300",
@@ -369,6 +371,9 @@ def test_目录返回完整页签结构():
     assert groups["margin"]["available"] is True
     assert groups["margin"]["category"] == "market"
     assert groups["margin"]["funds"] == []
+    assert groups["nationalTeam"]["available"] is True
+    assert groups["nationalTeam"]["category"] == "market"
+    assert len(groups["nationalTeam"]["funds"]) == 11
     assert groups["usCompare"]["available"] is True
     assert groups["usCompare"]["category"] == "broad"
     assert groups["usCompare"]["funds"] == []
@@ -415,6 +420,9 @@ def test_目录返回完整页签结构():
     assert groups["hogCycle"]["available"] is True
     assert groups["hogCycle"]["category"] == "hog"
     assert groups["hogCycle"]["funds"] == []
+    assert groups["memoryCompute"]["available"] is True
+    assert groups["memoryCompute"]["category"] == "market"
+    assert groups["memoryCompute"]["funds"] == []
 
 
 def test_目录接口可由前端直接调用():
@@ -433,6 +441,8 @@ def test_目录接口可由前端直接调用():
         "kc50",
         "dividend",
         "nonferrous",
+        "nationalTeam",
+        "memoryCompute",
         "margin",
         "usCompare",
         "coalPrice",

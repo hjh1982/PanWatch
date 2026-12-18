@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '@panwatch/base-ui/components/ui/select'
 import { useToast } from '@panwatch/base-ui/components/ui/toast'
+import { Switch } from '@panwatch/base-ui/components/ui/switch'
 import { marketColorWithAlpha, marketSignTextClass } from '@/lib/market-colors'
 
 interface FundMeta {
@@ -187,7 +188,238 @@ interface MetricsPayload {
   sources?: MetricSource[]
 }
 
-type CurveResponse = ShareCurvePayload | MetricsPayload | WatchPayload
+interface NationalTeamFund {
+  code: string
+  name: string
+  category: string
+  category_label: string
+  latest: number | null
+  latest_date: string | null
+  delta: number | null
+  delta_pct: number | null
+  nav: number | null
+  scale_yi: number | null
+  net_buy_yi: number | null
+  net_buy_5d_yi: number | null
+  net_buy_20d_yi: number | null
+}
+
+interface NationalTeamPayload extends MetricsPayload {
+  funds: NationalTeamFund[]
+  categories: Array<{ id: string; label: string }>
+}
+
+interface NationalTeamLiveFund {
+  code: string
+  name: string
+  category: string
+  category_label: string
+  price: number | null
+  change_pct: number | null
+  high: number | null
+  low: number | null
+  volume_ratio: number | null
+  turnover_yi: number | null
+  turnover_rate: number | null
+  iopv: number | null
+  premium_pct: number | null
+  quote_time: string | null
+  anomaly: string | null
+  reasons: string[]
+  shares_yi: number | null
+  shares_delta_yi: number | null
+  nav: number | null
+  scale_yi: number | null
+  shares_date: string | null
+}
+
+interface NationalTeamAlertRow {
+  id: number
+  alert_date: string
+  triggered_at: string
+  code: string
+  name: string
+  kind: string
+  message: string
+  notified: boolean
+  notify_error: string
+}
+
+interface NationalTeamConfig {
+  enabled: boolean
+  intraday_alerts: boolean
+  post_close_alerts: boolean
+  volume_ratio_threshold: number
+  premium_threshold_pct: number
+  min_turnover_yi: number
+  daily_net_buy_threshold_yi: number
+  cooldown_minutes: number
+}
+
+interface NationalTeamLivePayload {
+  as_of: string
+  market_status: string
+  is_trading_day: boolean
+  funds: NationalTeamLiveFund[]
+  alerts: NationalTeamAlertRow[]
+  config: NationalTeamConfig
+}
+
+interface MemoryIndexSeries {
+  dates: string[]
+  values: number[]
+  latest: number | null
+  latest_date: string | null
+  delta_pct: number | null
+}
+
+interface MemoryTableRow {
+  name: string
+  price: number
+  change: number | null
+  change_pct: number | null
+  prev: number | null
+  high: number | null
+  low: number | null
+}
+
+interface MemoryTable {
+  id: string
+  as_of: string | null
+  rows: MemoryTableRow[]
+}
+
+interface MemoryItemSeries {
+  id: string
+  name: string
+  cadence: string
+  unit: string
+  dates: string[]
+  values: number[]
+  latest: number
+  latest_date: string
+  delta_pct: number | null
+}
+
+interface TrendForceRow {
+  name: string
+  avg: number
+  change_pct: number | null
+  high: number | null
+  low: number | null
+}
+
+interface TrendForceTable {
+  id: string
+  rows: TrendForceRow[]
+}
+
+interface MemoryAuxStock {
+  symbol: string
+  latest_date: string
+  change_20d_pct: number
+}
+
+interface MemorySource {
+  id: string
+  name: string
+  url: string
+  cadence: string
+  latest: string | null
+  status: string
+}
+
+interface MemoryGpuOverseasRow {
+  model: string
+  price: number
+  currency: string
+  vram?: string | null
+  change_7d_pct: number | null
+  change_30d_pct: number | null
+}
+
+interface MemoryGpuDomesticRow {
+  id: string
+  model: string
+  spec: string
+  gpu_count: number
+  cpu_mem: string
+  on_demand: number
+  daily: number | null
+  monthly: number | null
+  preemptible: number | null
+  preemptible_discount_pct: number | null
+  change_7d_pct: number | null
+  change_30d_pct: number | null
+}
+
+interface MemorySubscore {
+  id: string
+  weight: number
+  score: number | null
+  available: boolean
+  value?: number | null
+  window_days?: number | null
+  sample_count?: number
+  domestic_cny?: number | null
+  domestic_usd?: number | null
+  overseas_usd?: number | null
+  fx_rate?: number | null
+  model?: string
+  rows?: Array<{
+    symbol: string
+    name: string
+    change_20d_pct: number | null
+    relative_20d_pct: number | null
+  }>
+  index?: { symbol: string; change_20d_pct: number | null } | null
+  lookback_days?: number
+  reason?: string
+}
+
+interface MemoryTightness {
+  score: number | null
+  level: string
+  confidence: number
+  available_weight: number
+  total_weight: number
+  subscores: MemorySubscore[]
+  history: { dates: string[]; values: Array<number | null> }
+}
+
+interface MemoryComputePayload {
+  group: string
+  group_label: string
+  scope: string
+  as_of: string | null
+  dates: string[]
+  coverage: Coverage
+  memory: {
+    indices: { dram?: MemoryIndexSeries; nand?: MemoryIndexSeries }
+    tables: MemoryTable[]
+    items: MemoryItemSeries[]
+    cross_check: {
+      tables: TrendForceTable[]
+      aux_stock: MemoryAuxStock | null
+    }
+  }
+  gpu: {
+    overseas: {
+      runpod: MemoryGpuOverseasRow[]
+      lambda: MemoryGpuOverseasRow[]
+    }
+    domestic: MemoryGpuDomesticRow[]
+  }
+  tightness: MemoryTightness
+  sources: MemorySource[]
+}
+
+type CurveResponse =
+  | ShareCurvePayload
+  | MetricsPayload
+  | WatchPayload
+  | NationalTeamPayload
+  | MemoryComputePayload
 
 interface WatchRow {
   id: number
@@ -247,13 +479,27 @@ interface CoalPoint {
 function isMetricsPayload(
   payload: CurveResponse | null | undefined,
 ): payload is MetricsPayload {
-  return Boolean(payload && 'metrics' in payload && 'series' in payload)
+  return Boolean(payload && 'metrics' in payload && 'series' in payload && !('funds' in payload))
+}
+
+function isNationalTeamPayload(
+  payload: CurveResponse | null | undefined,
+): payload is NationalTeamPayload {
+  return Boolean(payload && 'funds' in payload && 'metrics' in payload && 'series' in payload)
 }
 
 function isWatchPayload(
   payload: CurveResponse | null | undefined,
 ): payload is WatchPayload {
   return Boolean(payload && 'rows' in payload)
+}
+
+function isMemoryComputePayload(
+  payload: CurveResponse | null | undefined,
+): payload is MemoryComputePayload {
+  return Boolean(
+    payload && 'memory' in payload && 'gpu' in payload && 'tightness' in payload,
+  )
 }
 
 const etfSharesApi = {
@@ -300,6 +546,20 @@ const etfSharesApi = {
     fetchAPI<{ ok: boolean }>(`/etf-shares/dividend-watch/items/${id}`, {
       method: 'DELETE',
     }),
+  nationalTeamLive: () =>
+    fetchAPI<NationalTeamLivePayload>('/etf-shares/national-team/live', {
+      timeoutMs: 30_000,
+    }),
+  nationalTeamConfig: (config: NationalTeamConfig) =>
+    fetchAPI<NationalTeamConfig>('/etf-shares/national-team/config', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    }),
+  nationalTeamTestNotify: () =>
+    fetchAPI<{ success: boolean; error?: string; channels?: number }>(
+      '/etf-shares/national-team/test-notify',
+      { method: 'POST', timeoutMs: 30_000 },
+    ),
 }
 
 function localDateString(): string {
@@ -500,6 +760,7 @@ const GROUP_LABEL_KEYS = {
   dividend: 'etfShares.groups.dividend',
   nonferrous: 'etfShares.groups.nonferrous',
   margin: 'etfShares.groups.margin',
+  nationalTeam: 'etfShares.groups.nationalTeam',
   coalPrice: 'etfShares.groups.coalPrice',
   coalLtc: 'etfShares.groups.coalLtc',
   coalMonthly: 'etfShares.groups.coalMonthly',
@@ -519,6 +780,7 @@ const GROUP_LABEL_KEYS = {
   hydropower: 'etfShares.groups.hydropower',
   threeGorges: 'etfShares.groups.threeGorges',
   hogCycle: 'etfShares.groups.hogCycle',
+  memoryCompute: 'etfShares.groups.memoryCompute',
 } as const
 const CHART_WIDTH = 880
 const CHART_HEIGHT = 300
@@ -8105,6 +8367,1683 @@ function FundCard({
   )
 }
 
+const NATIONAL_TEAM_POLL_MS = 5000
+const NATIONAL_TEAM_LIVE_POLL_MS = 30_000
+const NATIONAL_TEAM_COLORS: Record<string, string> = {
+  scale_total: '#d97706',
+  net_buy_cumulative: '#0ea5e9',
+  net_buy_daily: '#7c3aed',
+  scale_hs300: '#e5484d',
+  scale_sz50: '#f59e0b',
+  scale_zz500: '#3b82f6',
+  scale_zz1000: '#16a34a',
+  scale_cyb: '#a855f7',
+  scale_kc50: '#0891b2',
+}
+const NATIONAL_TEAM_NET_COLOR = '#0ea5e9'
+const NATIONAL_TEAM_NUMBER_FIELDS: Array<{
+  key: keyof NationalTeamConfig
+  labelKey:
+    | 'etfShares.nationalTeam.config.volumeRatioThreshold'
+    | 'etfShares.nationalTeam.config.premiumThresholdPct'
+    | 'etfShares.nationalTeam.config.minTurnoverYi'
+    | 'etfShares.nationalTeam.config.dailyNetBuyThresholdYi'
+    | 'etfShares.nationalTeam.config.cooldownMinutes'
+  step: number
+}> = [
+  {
+    key: 'volume_ratio_threshold',
+    labelKey: 'etfShares.nationalTeam.config.volumeRatioThreshold',
+    step: 0.1,
+  },
+  {
+    key: 'premium_threshold_pct',
+    labelKey: 'etfShares.nationalTeam.config.premiumThresholdPct',
+    step: 0.05,
+  },
+  {
+    key: 'min_turnover_yi',
+    labelKey: 'etfShares.nationalTeam.config.minTurnoverYi',
+    step: 1,
+  },
+  {
+    key: 'daily_net_buy_threshold_yi',
+    labelKey: 'etfShares.nationalTeam.config.dailyNetBuyThresholdYi',
+    step: 5,
+  },
+  {
+    key: 'cooldown_minutes',
+    labelKey: 'etfShares.nationalTeam.config.cooldownMinutes',
+    step: 5,
+  },
+]
+
+
+const MEMORY_INDEX_COLORS = {
+  dram: '#e5484d',
+  nand: '#f59e0b',
+  tightness: '#6366f1',
+  item: '#0ea5e9',
+}
+
+function MemoryStatCard({
+  label,
+  value,
+  unit,
+  footnote,
+  delta,
+  color,
+}: {
+  label: string
+  value: string
+  unit?: string
+  footnote?: string
+  delta?: number | null
+  color: string
+}) {
+  return (
+    <div className="relative overflow-hidden rounded-xl border border-border/60 bg-card/60 p-3">
+      <span
+        className="absolute inset-y-0 left-0 w-0.5"
+        style={{ backgroundColor: color }}
+      />
+      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <span
+          className="h-2.5 w-1 rounded-sm"
+          style={{ backgroundColor: color }}
+        />
+        <span className="truncate">{label}</span>
+      </div>
+      <div className="mt-1.5 flex items-baseline gap-1">
+        <span className="font-mono text-[19px] font-bold leading-none text-foreground md:text-[21px]">
+          {value}
+        </span>
+        {unit && (
+          <span className="shrink-0 text-[10px] text-muted-foreground">{unit}</span>
+        )}
+      </div>
+      {typeof delta === 'number' && (
+        <div className={`mt-1 font-mono text-[11px] ${marketSignTextClass(delta)}`}>
+          {formatPercent(delta)}
+        </div>
+      )}
+      {footnote && (
+        <div className="mt-1 text-[10px] text-muted-foreground/80">{footnote}</div>
+      )}
+    </div>
+  )
+}
+
+function MemoryComputeDashboard({ data }: { data: MemoryComputePayload }) {
+  const { t } = useTranslation('configuration')
+  const [tab, setTab] = useState<'memory' | 'gpu' | 'tightness' | 'sources'>('memory')
+  const [itemId, setItemId] = useState(data.memory.items[0]?.id ?? '')
+
+  const dram = data.memory.indices.dram
+  const nand = data.memory.indices.nand
+  const indexDates = useMemo(
+    () => Array.from(new Set([...(dram?.dates ?? []), ...(nand?.dates ?? [])])).sort(),
+    [dram, nand],
+  )
+  const alignValues = (series: MemoryIndexSeries | undefined) => {
+    if (!series) return indexDates.map(() => null)
+    const map = new Map(series.dates.map((day, index) => [day, series.values[index] ?? null]))
+    return indexDates.map((day) => map.get(day) ?? null)
+  }
+  const selectedItem =
+    data.memory.items.find((item) => item.id === itemId) ?? data.memory.items[0] ?? null
+  const itemDdr5 = data.memory.items.find((item) => item.id === 'cfm_ddr5_16gb')
+  const itemNand = data.memory.items.find((item) => item.id === 'cfm_nand_512gb')
+
+  const cadenceLabel = (cadence: string) =>
+    cadence === 'daily'
+      ? t('etfShares.memoryCompute.cadence.daily')
+      : cadence === 'weekly'
+        ? t('etfShares.memoryCompute.cadence.weekly')
+        : cadence === 'monthly'
+          ? t('etfShares.memoryCompute.cadence.monthly')
+          : cadence === 'intraday'
+            ? t('etfShares.memoryCompute.cadence.intraday')
+            : cadence === 'realtime'
+              ? t('etfShares.memoryCompute.cadence.realtime')
+              : cadence === 'daily/weekly/monthly'
+                ? t('etfShares.memoryCompute.cadence.dailyWeeklyMonthly')
+                : cadence === 'daily/weekly'
+                  ? t('etfShares.memoryCompute.cadence.dailyWeekly')
+                  : cadence
+  const statusLabel = (status: string) =>
+    status === 'fresh'
+      ? t('etfShares.memoryCompute.sources.statusFresh')
+      : status === 'cached'
+        ? t('etfShares.memoryCompute.sources.statusCached')
+        : status === 'stale'
+          ? t('etfShares.memoryCompute.sources.statusStale')
+          : t('etfShares.memoryCompute.sources.statusMissing')
+  const tableLabel = (tableId: string) =>
+    tableId === 'wafer_spot'
+      ? t('etfShares.memoryCompute.memory.tables.wafer_spot')
+      : tableId === 'dram_chip'
+        ? t('etfShares.memoryCompute.memory.tables.dram_chip')
+        : t('etfShares.memoryCompute.memory.tables.server_rdimm')
+  const subscoreLabel = (id: string) =>
+    id === 'rent_momentum'
+      ? t('etfShares.memoryCompute.tightness.subscores.rent_momentum')
+      : id === 'supply_discount'
+        ? t('etfShares.memoryCompute.tightness.subscores.supply_discount')
+        : id === 'domestic_spread'
+          ? t('etfShares.memoryCompute.tightness.subscores.domestic_spread')
+          : id === 'demand_proxy'
+            ? t('etfShares.memoryCompute.tightness.subscores.demand_proxy')
+            : t('etfShares.memoryCompute.tightness.subscores.inventory')
+  const levelLabel = (level: string) =>
+    level === 'loose'
+      ? t('etfShares.memoryCompute.tightness.levelLoose')
+      : level === 'balanced'
+        ? t('etfShares.memoryCompute.tightness.levelBalanced')
+        : level === 'tight'
+          ? t('etfShares.memoryCompute.tightness.levelTight')
+          : t('etfShares.memoryCompute.tightness.levelUnknown')
+
+  const tabs: Array<{ id: typeof tab; label: string }> = [
+    { id: 'memory', label: t('etfShares.memoryCompute.tabs.memory') },
+    { id: 'gpu', label: t('etfShares.memoryCompute.tabs.gpu') },
+    { id: 'tightness', label: t('etfShares.memoryCompute.tabs.tightness') },
+    { id: 'sources', label: t('etfShares.memoryCompute.tabs.sources') },
+  ]
+
+  const renderHeadphonesNote = (text: string) => (
+    <p className="text-[11px] leading-relaxed text-muted-foreground/80">{text}</p>
+  )
+
+  return (
+    <div className="space-y-4">
+      <section className="card overflow-hidden">
+        <div className="flex flex-col gap-3 p-3 md:p-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                aria-pressed={tab === item.id}
+                className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                  tab === item.id
+                    ? 'border-transparent bg-accent/70 font-medium text-foreground'
+                    : 'border-border/60 text-muted-foreground hover:bg-accent/30'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+            <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground/80">
+              <Badge variant="secondary" className="text-[10px]">
+                {t('etfShares.memoryCompute.asOf', {
+                  date: data.as_of ?? '--',
+                })}
+              </Badge>
+              <Badge variant="secondary" className="text-[10px]">
+                {t('etfShares.memoryCompute.sourcesSummary', {
+                  ready: data.coverage.trading_days,
+                  total: data.coverage.target,
+                })}
+              </Badge>
+            </span>
+          </div>
+          {renderHeadphonesNote(t('etfShares.memoryCompute.caveat'))}
+        </div>
+      </section>
+
+      {tab === 'memory' && (
+        <div className="space-y-4">
+          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <MemoryStatCard
+              label={t('etfShares.memoryCompute.memory.indexDram')}
+              value={formatValue(dram?.latest ?? null, 2)}
+              unit={t('etfShares.memoryCompute.memory.indexPoint')}
+              delta={dram?.delta_pct ?? null}
+              color={MEMORY_INDEX_COLORS.dram}
+              footnote={t('etfShares.memoryCompute.memory.latestDate', {
+                date: dram?.latest_date ?? '--',
+              })}
+            />
+            <MemoryStatCard
+              label={t('etfShares.memoryCompute.memory.indexNand')}
+              value={formatValue(nand?.latest ?? null, 2)}
+              unit={t('etfShares.memoryCompute.memory.indexPoint')}
+              delta={nand?.delta_pct ?? null}
+              color={MEMORY_INDEX_COLORS.nand}
+              footnote={t('etfShares.memoryCompute.memory.latestDate', {
+                date: nand?.latest_date ?? '--',
+              })}
+            />
+            <MemoryStatCard
+              label={itemDdr5?.name ?? t('etfShares.memoryCompute.memory.itemDdr5')}
+              value={itemDdr5 ? formatValue(itemDdr5.latest, 2) : '--'}
+              unit="USD"
+              delta={itemDdr5?.delta_pct ?? null}
+              color={MEMORY_INDEX_COLORS.item}
+              footnote={t('etfShares.memoryCompute.memory.itemSourceLine', {
+                cadence: cadenceLabel(itemDdr5?.cadence ?? 'weekly'),
+                date: itemDdr5?.latest_date ?? '--',
+              })}
+            />
+            <MemoryStatCard
+              label={itemNand?.name ?? t('etfShares.memoryCompute.memory.itemNand512')}
+              value={itemNand ? formatValue(itemNand.latest, 2) : '--'}
+              unit="USD"
+              delta={itemNand?.delta_pct ?? null}
+              color={MEMORY_INDEX_COLORS.nand}
+              footnote={t('etfShares.memoryCompute.memory.itemSourceLine', {
+                cadence: cadenceLabel(itemNand?.cadence ?? 'daily'),
+                date: itemNand?.latest_date ?? '--',
+              })}
+            />
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="border-b border-border/60 px-4 py-3">
+              <div className="text-[13px] font-semibold">
+                {t('etfShares.memoryCompute.memory.indicesTitle')}
+              </div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                {t('etfShares.memoryCompute.memory.indicesHint', {
+                  dramDate: dram?.latest_date ?? '--',
+                  nandDate: nand?.latest_date ?? '--',
+                })}
+              </p>
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              <ShareChart
+                dates={indexDates}
+                series={[
+                  {
+                    code: 'dram',
+                    name: t('etfShares.memoryCompute.memory.indexDram'),
+                    color: MEMORY_INDEX_COLORS.dram,
+                    values: alignValues(dram),
+                  },
+                  {
+                    code: 'nand',
+                    name: t('etfShares.memoryCompute.memory.indexNand'),
+                    color: MEMORY_INDEX_COLORS.nand,
+                    values: alignValues(nand),
+                  },
+                ]}
+                emptyText={t('etfShares.memoryCompute.common.noData')}
+                unitLabel={t('etfShares.memoryCompute.memory.indexPoint')}
+                ariaLabel={t('etfShares.memoryCompute.memory.indicesTitle')}
+                labelByName
+                valueDigits={2}
+              />
+            </div>
+            <div className="border-t border-border/60 px-4 py-2.5 text-[11px] text-muted-foreground/80">
+              {t('etfShares.memoryCompute.memory.sourceNote')}
+            </div>
+          </section>
+
+          <div className="grid gap-4 xl:grid-cols-2 min-[1840px]:grid-cols-3">
+            {data.memory.tables.map((table) => (
+              <section key={table.id} className="card overflow-hidden">
+                <div className="border-b border-border/60 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[13px] font-semibold">{tableLabel(table.id)}</h3>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {t('etfShares.memoryCompute.common.source')}: CFM
+                    </Badge>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {table.id === 'wafer_spot'
+                        ? t('etfShares.memoryCompute.cadence.daily')
+                        : table.id === 'dram_chip'
+                          ? t('etfShares.memoryCompute.cadence.weekly')
+                          : t('etfShares.memoryCompute.cadence.monthly')}
+                    </Badge>
+                    {table.as_of && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        {t('etfShares.memoryCompute.memory.latestDate', {
+                          date: table.as_of,
+                        })}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground/80">
+                    {t('etfShares.memoryCompute.memory.tableUnitHint')}
+                  </p>
+                </div>
+                <div className="overflow-x-auto scrollbar">
+                  <table className="w-full min-w-[520px] text-left text-[11px]">
+                    <thead>
+                      <tr className="border-b border-border/60 text-[10px] text-muted-foreground">
+                        <th className="px-3 py-1.5 font-medium">
+                          {t('etfShares.memoryCompute.memory.table.product')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.memory.table.price')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.memory.table.changePct')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.memory.table.prev')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.memory.table.high')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.memory.table.low')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {table.rows.map((row) => (
+                        <tr
+                          key={row.name}
+                          className="border-b border-border/40 last:border-b-0"
+                        >
+                          <td className="px-3 py-1.5 text-foreground/90">{row.name}</td>
+                          <td className="px-3 py-1.5 text-right font-mono text-foreground">
+                            ${formatValue(row.price, 2)}
+                          </td>
+                          <td
+                            className={`px-3 py-1.5 text-right font-mono ${marketSignTextClass(
+                              row.change_pct,
+                            )}`}
+                          >
+                            {formatPercent(row.change_pct)}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                            {row.prev === null ? '--' : `$${formatValue(row.prev, 2)}`}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                            {row.high === null ? '--' : `$${formatValue(row.high, 2)}`}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                            {row.low === null ? '--' : `$${formatValue(row.low, 2)}`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <section className="card overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
+              <div>
+                <div className="text-[13px] font-semibold">
+                  {t('etfShares.memoryCompute.memory.itemsTitle')}
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                  {t('etfShares.memoryCompute.memory.itemsHint')}
+                </p>
+              </div>
+              {selectedItem && (
+                <Badge variant="secondary" className="text-[10px]">
+                  {t('etfShares.memoryCompute.common.source')}: CFM ·{' '}
+                  {t('etfShares.memoryCompute.memory.itemSourceLine', {
+                    cadence: cadenceLabel(selectedItem.cadence),
+                    date: selectedItem.latest_date,
+                  })}
+                </Badge>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
+              {data.memory.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setItemId(item.id)}
+                  aria-pressed={selectedItem?.id === item.id}
+                  className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                    selectedItem?.id === item.id
+                      ? 'border-transparent bg-accent/70 font-medium text-foreground'
+                      : 'border-border/60 text-muted-foreground hover:bg-accent/30'
+                  }`}
+                >
+                  {item.name}
+                  <span className="ml-1 text-[10px] text-muted-foreground/70">
+                    {cadenceLabel(item.cadence)}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              {selectedItem ? (
+                <ShareChart
+                  dates={selectedItem.dates}
+                  series={[
+                    {
+                      code: selectedItem.id,
+                      name: selectedItem.name,
+                      color: MEMORY_INDEX_COLORS.item,
+                      values: selectedItem.values,
+                    },
+                  ]}
+                  emptyText={t('etfShares.memoryCompute.common.noData')}
+                  unitLabel="USD"
+                  ariaLabel={selectedItem.name}
+                  labelByName
+                  valueUnit=" USD"
+                  valueDigits={2}
+                />
+              ) : (
+                <div className="flex h-[220px] items-center justify-center text-[13px] text-muted-foreground">
+                  {t('etfShares.memoryCompute.common.noData')}
+                </div>
+              )}
+            </div>
+            <div className="border-t border-border/60 px-4 py-2.5 space-y-1">
+              {renderHeadphonesNote(t('etfShares.memoryCompute.memory.sourceNote'))}
+              {renderHeadphonesNote(t('etfShares.memoryCompute.memory.contractNote'))}
+            </div>
+          </section>
+
+          <div className="grid gap-4 xl:grid-cols-3">
+            <section className="card overflow-hidden xl:col-span-2">
+              <div className="border-b border-border/60 px-4 py-3">
+                <div className="text-[13px] font-semibold">
+                  {t('etfShares.memoryCompute.memory.crossTitle')}
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                  {t('etfShares.memoryCompute.memory.crossHint')}
+                </p>
+              </div>
+              <div className="space-y-3 p-3 md:p-4">
+                {data.memory.cross_check.tables.map((table) => (
+                  <div key={table.id} className="overflow-x-auto scrollbar">
+                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-foreground/90">
+                      <span>
+                        {table.id === 'tf_dram_spot'
+                          ? t('etfShares.memoryCompute.memory.crossDram')
+                          : t('etfShares.memoryCompute.memory.crossWafer')}
+                      </span>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {t('etfShares.memoryCompute.memory.crossBadge')}
+                      </Badge>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {t('etfShares.memoryCompute.memory.crossAvgLabel')}
+                      </Badge>
+                    </div>
+                    <table className="w-full min-w-[460px] text-left text-[11px]">
+                      <thead>
+                        <tr className="border-b border-border/60 text-[10px] text-muted-foreground">
+                          <th className="px-2 py-1.5 font-medium">
+                            {t('etfShares.memoryCompute.memory.table.product')}
+                          </th>
+                          <th className="px-2 py-1.5 text-right font-medium">
+                            {t('etfShares.memoryCompute.memory.table.avg')}
+                          </th>
+                          <th className="px-2 py-1.5 text-right font-medium">
+                            {t('etfShares.memoryCompute.memory.table.changePct')}
+                          </th>
+                          <th className="px-2 py-1.5 text-right font-medium">
+                            {t('etfShares.memoryCompute.memory.table.high')}
+                          </th>
+                          <th className="px-2 py-1.5 text-right font-medium">
+                            {t('etfShares.memoryCompute.memory.table.low')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {table.rows.map((row) => (
+                          <tr
+                            key={`${table.id}-${row.name}`}
+                            className="border-b border-border/40 last:border-b-0"
+                          >
+                            <td className="px-2 py-1.5 text-foreground/90">{row.name}</td>
+                            <td className="px-2 py-1.5 text-right font-mono text-foreground">
+                              ${formatValue(row.avg, 3)}
+                            </td>
+                            <td
+                              className={`px-2 py-1.5 text-right font-mono ${marketSignTextClass(
+                                row.change_pct,
+                              )}`}
+                            >
+                              {formatPercent(row.change_pct)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-muted-foreground">
+                              {row.high === null ? '--' : `$${formatValue(row.high, 3)}`}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-muted-foreground">
+                              {row.low === null ? '--' : `$${formatValue(row.low, 3)}`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+                {renderHeadphonesNote(t('etfShares.memoryCompute.memory.crossSource'))}
+              </div>
+            </section>
+
+            <section className="card overflow-hidden">
+              <div className="border-b border-border/60 px-4 py-3">
+                <div className="text-[13px] font-semibold">
+                  {t('etfShares.memoryCompute.memory.auxTitle')}
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                  {t('etfShares.memoryCompute.memory.auxHint')}
+                </p>
+              </div>
+              <div className="p-3 md:p-4">
+                {data.memory.cross_check.aux_stock ? (
+                  <MemoryStatCard
+                    label={`${data.memory.cross_check.aux_stock.symbol} · ${t(
+                      'etfShares.memoryCompute.memory.auxStock',
+                    )}`}
+                    value={formatPercent(
+                      data.memory.cross_check.aux_stock.change_20d_pct,
+                    )}
+                    color={MEMORY_INDEX_COLORS.item}
+                    footnote={t('etfShares.memoryCompute.memory.latestDate', {
+                      date: data.memory.cross_check.aux_stock.latest_date,
+                    })}
+                  />
+                ) : (
+                  <p className="text-[11px] text-muted-foreground/80">
+                    {t('etfShares.memoryCompute.common.noData')}
+                  </p>
+                )}
+                <div className="mt-2">
+                  {renderHeadphonesNote(t('etfShares.memoryCompute.memory.auxCaveat'))}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === 'gpu' && (
+        <div className="space-y-4">
+          <section className="card overflow-hidden">
+            <div className="space-y-1.5 p-3 md:p-4">
+              {renderHeadphonesNote(t('etfShares.memoryCompute.gpu.caveat'))}
+              {renderHeadphonesNote(t('etfShares.memoryCompute.gpu.fallbackNote'))}
+              {renderHeadphonesNote(t('etfShares.memoryCompute.gpu.accumulationNote'))}
+            </div>
+          </section>
+
+          <div className="grid gap-4 xl:grid-cols-2">
+            {(
+              [
+                {
+                  id: 'runpod',
+                  title: t('etfShares.memoryCompute.gpu.runpod'),
+                  rows: data.gpu.overseas.runpod,
+                },
+                {
+                  id: 'lambda',
+                  title: t('etfShares.memoryCompute.gpu.lambda'),
+                  rows: data.gpu.overseas.lambda,
+                },
+              ] as Array<{ id: string; title: string; rows: MemoryGpuOverseasRow[] }>
+            ).map((provider) => (
+              <section key={provider.id} className="card overflow-hidden">
+                <div className="border-b border-border/60 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[13px] font-semibold">{provider.title}</h3>
+                    <Badge variant="secondary" className="text-[10px]">
+                      USD/GPU/h
+                    </Badge>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {t('etfShares.memoryCompute.gpu.overseasBadge')}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground/80">
+                    {t('etfShares.memoryCompute.gpu.overseasHint')}
+                  </p>
+                </div>
+                <div className="overflow-x-auto scrollbar">
+                  <table className="w-full min-w-[460px] text-left text-[11px]">
+                    <thead>
+                      <tr className="border-b border-border/60 text-[10px] text-muted-foreground">
+                        <th className="px-3 py-1.5 font-medium">
+                          {t('etfShares.memoryCompute.gpu.table.model')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.gpu.table.onDemandUsd')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.gpu.table.change7d')}
+                        </th>
+                        <th className="px-3 py-1.5 text-right font-medium">
+                          {t('etfShares.memoryCompute.gpu.table.change30d')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {provider.rows.map((row) => (
+                        <tr
+                          key={`${provider.id}-${row.model}`}
+                          className="border-b border-border/40 last:border-b-0"
+                        >
+                          <td className="px-3 py-1.5 text-foreground/90">{row.model}</td>
+                          <td className="px-3 py-1.5 text-right font-mono text-foreground">
+                            ${formatValue(row.price, 2)}
+                          </td>
+                          <td
+                            className={`px-3 py-1.5 text-right font-mono ${marketSignTextClass(
+                              row.change_7d_pct,
+                            )}`}
+                          >
+                            {formatPercent(row.change_7d_pct)}
+                          </td>
+                          <td
+                            className={`px-3 py-1.5 text-right font-mono ${marketSignTextClass(
+                              row.change_30d_pct,
+                            )}`}
+                          >
+                            {formatPercent(row.change_30d_pct)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <section className="card overflow-hidden">
+            <div className="border-b border-border/60 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-[13px] font-semibold">
+                  {t('etfShares.memoryCompute.gpu.domesticTitle')}
+                </h3>
+                <Badge variant="secondary" className="text-[10px]">
+                  CNY/GPU/h
+                </Badge>
+                <Badge variant="secondary" className="text-[10px]">
+                  {t('etfShares.memoryCompute.gpu.compshareBadge')}
+                </Badge>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground/80">
+                {t('etfShares.memoryCompute.gpu.domesticHint')}
+              </p>
+            </div>
+            <div className="overflow-x-auto scrollbar">
+              <table className="w-full min-w-[820px] text-left text-[11px]">
+                <thead>
+                  <tr className="border-b border-border/60 text-[10px] text-muted-foreground">
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.model')}
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.spec')}
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.cpuMem')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.onDemand')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.daily')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.monthly')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.preemptible')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.discount')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.change7d')}
+                    </th>
+                    <th className="px-3 py-1.5 text-right font-medium">
+                      {t('etfShares.memoryCompute.gpu.table.change30d')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.gpu.domestic.map((row) => (
+                    <tr
+                      key={row.id}
+                      className="border-b border-border/40 last:border-b-0"
+                    >
+                      <td className="px-3 py-1.5 text-foreground/90">
+                        {row.model}
+                        {row.gpu_count > 1 && (
+                          <span className="ml-1 text-[10px] text-muted-foreground/70">
+                            {row.gpu_count}*
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-muted-foreground">{row.spec || '--'}</td>
+                      <td className="px-3 py-1.5 text-muted-foreground">{row.cpu_mem}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-foreground">
+                        {formatValue(row.on_demand, 2)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                        {row.daily === null ? '--' : formatValue(row.daily, 2)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                        {row.monthly === null ? '--' : formatValue(row.monthly, 0)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                        {row.preemptible === null ? '--' : formatValue(row.preemptible, 2)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono text-muted-foreground">
+                        {row.preemptible_discount_pct === null
+                          ? '--'
+                          : `${formatValue(row.preemptible_discount_pct, 1)}%`}
+                      </td>
+                      <td
+                        className={`px-3 py-1.5 text-right font-mono ${marketSignTextClass(
+                          row.change_7d_pct,
+                        )}`}
+                      >
+                        {formatPercent(row.change_7d_pct)}
+                      </td>
+                      <td
+                        className={`px-3 py-1.5 text-right font-mono ${marketSignTextClass(
+                          row.change_30d_pct,
+                        )}`}
+                      >
+                        {formatPercent(row.change_30d_pct)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-border/60 px-4 py-2.5">
+              {renderHeadphonesNote(t('etfShares.memoryCompute.gpu.discountHint'))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'tightness' && (
+        <div className="space-y-4">
+          <section className="card overflow-hidden p-3 md:p-4">
+            {renderHeadphonesNote(t('etfShares.memoryCompute.tightness.proxyNote'))}
+          </section>
+
+          <section className="grid gap-3 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+            <div className="relative overflow-hidden rounded-xl border border-border/60 bg-card/60 p-4">
+              <span
+                className="absolute inset-y-0 left-0 w-0.5"
+                style={{ backgroundColor: MEMORY_INDEX_COLORS.tightness }}
+              />
+              <div className="text-[11px] text-muted-foreground">
+                {t('etfShares.memoryCompute.tightness.scoreLabel')}
+              </div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="font-mono text-[34px] font-bold leading-none text-foreground">
+                  {formatValue(data.tightness.score, 1)}
+                </span>
+                <Badge variant="secondary" className="text-[11px]">
+                  {levelLabel(data.tightness.level)}
+                </Badge>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, data.tightness.score ?? 0))}%`,
+                    backgroundColor: MEMORY_INDEX_COLORS.tightness,
+                  }}
+                />
+              </div>
+              <div className="mt-1.5 text-[10px] text-muted-foreground/80">
+                {t('etfShares.memoryCompute.tightness.scaleHint')}
+              </div>
+              <div className="mt-2 text-[11px] text-muted-foreground">
+                {t('etfShares.memoryCompute.tightness.confidence', {
+                  confidence: formatValue(data.tightness.confidence, 1),
+                  available: data.tightness.available_weight,
+                  total: data.tightness.total_weight,
+                })}
+              </div>
+              <div className="mt-1 text-[10px] text-muted-foreground/80">
+                {t('etfShares.memoryCompute.tightness.weightsNote')}
+              </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+              {data.tightness.subscores.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-border/60 bg-card/60 p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[11px] font-medium text-foreground/90">
+                      {subscoreLabel(item.id)}
+                    </div>
+                    <Badge variant="secondary" className="shrink-0 text-[10px]">
+                      {t('etfShares.memoryCompute.tightness.weight', {
+                        weight: item.weight,
+                      })}
+                    </Badge>
+                  </div>
+                  <div className="mt-1 flex items-baseline gap-1">
+                    <span className="font-mono text-[18px] font-bold leading-none text-foreground">
+                      {item.available && item.score !== null
+                        ? formatValue(item.score, 1)
+                        : '--'}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">/ 100</span>
+                  </div>
+                  <div className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground/80">
+                    {item.id === 'rent_momentum' ? (
+                      item.available ? (
+                        t('etfShares.memoryCompute.tightness.rentMomentumDetail', {
+                          window: item.window_days ?? 7,
+                          value: formatPercent(item.value ?? null),
+                          count: item.sample_count ?? 0,
+                        })
+                      ) : (
+                        t('etfShares.memoryCompute.tightness.rentMomentumUnavailable')
+                      )
+                    ) : item.id === 'supply_discount' ? (
+                      item.available ? (
+                        t('etfShares.memoryCompute.tightness.supplyDiscountDetail', {
+                          value: formatValue(item.value ?? null, 1),
+                          count: item.sample_count ?? 0,
+                        })
+                      ) : (
+                        t('etfShares.memoryCompute.tightness.supplyDiscountUnavailable')
+                      )
+                    ) : item.id === 'domestic_spread' ? (
+                      item.available ? (
+                        <>
+                          {t('etfShares.memoryCompute.tightness.domesticSpreadDetail', {
+                            domesticCny: formatValue(item.domestic_cny ?? null, 2),
+                            domesticUsd: formatValue(item.domestic_usd ?? null, 3),
+                            overseasUsd: formatValue(item.overseas_usd ?? null, 2),
+                            fx: formatValue(item.fx_rate ?? null, 4),
+                            ratio: formatValue(item.value ?? null, 3),
+                          })}
+                          <div className="mt-1">
+                            {t('etfShares.memoryCompute.tightness.domesticSpreadHint')}
+                          </div>
+                        </>
+                      ) : (
+                        t('etfShares.memoryCompute.tightness.domesticSpreadUnavailable')
+                      )
+                    ) : item.id === 'demand_proxy' ? (
+                      item.available ? (
+                        <>
+                          {t('etfShares.memoryCompute.tightness.demandProxyDetail', {
+                            value: formatPercent(item.value ?? null),
+                            count: item.rows?.length ?? 0,
+                          })}
+                          <div className="mt-1">
+                            {t('etfShares.memoryCompute.tightness.demandProxyHint')}
+                          </div>
+                          {(item.rows ?? []).length > 0 && (
+                            <ul className="mt-1 space-y-0.5">
+                              {(item.rows ?? []).map((row) => (
+                                <li key={row.symbol} className="flex justify-between gap-2">
+                                  <span>{row.name}</span>
+                                  <span className="font-mono">
+                                    {formatPercent(row.change_20d_pct)} /{' '}
+                                    {formatPercent(row.relative_20d_pct)}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      ) : (
+                        t('etfShares.memoryCompute.tightness.demandProxyUnavailable')
+                      )
+                    ) : (
+                      t('etfShares.memoryCompute.tightness.inventoryDetail')
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="border-b border-border/60 px-4 py-3">
+              <div className="text-[13px] font-semibold">
+                {t('etfShares.memoryCompute.tightness.historyTitle')}
+              </div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                {t('etfShares.memoryCompute.tightness.historyHint')}
+              </p>
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              <ShareChart
+                dates={data.tightness.history.dates}
+                series={[
+                  {
+                    code: 'tightness',
+                    name: t('etfShares.memoryCompute.tightness.historySeries'),
+                    color: MEMORY_INDEX_COLORS.tightness,
+                    values: data.tightness.history.values,
+                    filled: true,
+                  },
+                ]}
+                emptyText={t('etfShares.memoryCompute.tightness.historyAccumulating')}
+                unitLabel={t('etfShares.memoryCompute.tightness.scoreLabel')}
+                ariaLabel={t('etfShares.memoryCompute.tightness.historyTitle')}
+                zeroBased
+                referenceLines={[
+                  { value: 35, label: '35' },
+                  { value: 65, label: '65' },
+                ]}
+              />
+            </div>
+            <div className="border-t border-border/60 px-4 py-2.5">
+              {renderHeadphonesNote(t('etfShares.memoryCompute.tightness.historyHint'))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'sources' && (
+        <div className="space-y-4">
+          <section className="card overflow-hidden">
+            <div className="border-b border-border/60 px-4 py-3">
+              <div className="text-[13px] font-semibold">
+                {t('etfShares.memoryCompute.sources.title')}
+              </div>
+              <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                {t('etfShares.memoryCompute.sources.hint')}
+              </p>
+            </div>
+            <div className="overflow-x-auto scrollbar">
+              <table className="w-full min-w-[720px] text-left text-[11px]">
+                <thead>
+                  <tr className="border-b border-border/60 text-[10px] text-muted-foreground">
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.sources.sourceLabel')}
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.sources.cadenceLabel')}
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.sources.latestLabel')}
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">
+                      {t('etfShares.memoryCompute.sources.statusLabel')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.sources.map((source) => (
+                    <tr key={source.id} className="border-b border-border/40 last:border-b-0">
+                      <td className="px-3 py-1.5">
+                        <a
+                          href={source.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-foreground/90 underline decoration-border underline-offset-2 hover:text-foreground"
+                        >
+                          {source.name}
+                        </a>
+                        <div className="font-mono text-[10px] text-muted-foreground/70">
+                          {source.url}
+                        </div>
+                      </td>
+                      <td className="px-3 py-1.5 text-muted-foreground">
+                        {cadenceLabel(source.cadence)}
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-muted-foreground">
+                        {source.latest ?? '--'}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <Badge
+                          variant="secondary"
+                          className={`text-[10px] ${
+                            source.status === 'missing'
+                              ? 'text-red-600 dark:text-red-400'
+                              : source.status === 'stale'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : ''
+                          }`}
+                        >
+                          {statusLabel(source.status)}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="card overflow-hidden p-3 md:p-4">
+            <div className="text-[13px] font-semibold">
+              {t('etfShares.memoryCompute.sources.methodologyTitle')}
+            </div>
+            <div className="mt-2 space-y-2">
+              {renderHeadphonesNote(t('etfShares.memoryCompute.sources.methodologyMemory'))}
+              {renderHeadphonesNote(t('etfShares.memoryCompute.sources.methodologyGpu'))}
+              {renderHeadphonesNote(t('etfShares.memoryCompute.sources.methodologyTightness'))}
+              {renderHeadphonesNote(t('etfShares.memoryCompute.sources.methodologyLimitations'))}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function NationalTeamDashboard({ data }: { data: NationalTeamPayload }) {
+  const { t } = useTranslation('configuration')
+  const { toast } = useToast()
+  const [live, setLive] = useState<NationalTeamLivePayload | null>(null)
+  const [draft, setDraft] = useState<NationalTeamConfig | null>(null)
+  const draftDirty = useRef(false)
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [category, setCategory] = useState('total')
+
+  const loadLive = useCallback(
+    async (silent = false) => {
+      try {
+        const payload = await etfSharesApi.nationalTeamLive()
+        setLive(payload)
+        setDraft((current) => (draftDirty.current && current ? current : payload.config))
+      } catch (error) {
+        if (!silent) {
+          toast(
+            error instanceof Error ? error.message : t('etfShares.nationalTeam.live.loadFailed'),
+            'error',
+          )
+        }
+      }
+    },
+    [toast, t],
+  )
+
+  useEffect(() => {
+    void loadLive()
+    const timer = window.setInterval(() => void loadLive(true), NATIONAL_TEAM_LIVE_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [loadLive])
+
+  const metricLabel = (metric: MarginMetric) => {
+    switch (metric.id) {
+      case 'scale_total':
+        return t('etfShares.nationalTeam.metrics.scale_total')
+      case 'net_buy_daily':
+        return t('etfShares.nationalTeam.metrics.net_buy_daily')
+      case 'net_buy_5d':
+        return t('etfShares.nationalTeam.metrics.net_buy_5d')
+      case 'net_buy_20d':
+        return t('etfShares.nationalTeam.metrics.net_buy_20d')
+      case 'net_buy_window':
+        return t('etfShares.nationalTeam.metrics.net_buy_window', { count: data.dates.length })
+      default:
+        return metric.label ?? metric.id
+    }
+  }
+
+  const metricColor = (id: string) =>
+    NATIONAL_TEAM_COLORS[id] ?? (id.startsWith('net_buy') ? NATIONAL_TEAM_NET_COLOR : '#d97706')
+
+  const categoryLabel = (id: string, fallback: string) => {
+    switch (id) {
+      case 'hs300':
+        return t('etfShares.nationalTeam.categories.hs300')
+      case 'sz50':
+        return t('etfShares.nationalTeam.categories.sz50')
+      case 'zz500':
+        return t('etfShares.nationalTeam.categories.zz500')
+      case 'zz1000':
+        return t('etfShares.nationalTeam.categories.zz1000')
+      case 'cyb':
+        return t('etfShares.nationalTeam.categories.cyb')
+      case 'kc50':
+        return t('etfShares.nationalTeam.categories.kc50')
+      default:
+        return fallback
+    }
+  }
+
+  const statusLabel = (status: string) => {
+    switch (status) {
+      case 'trading':
+        return t('etfShares.nationalTeam.status.trading')
+      case 'break':
+        return t('etfShares.nationalTeam.status.break')
+      case 'pre_market':
+        return t('etfShares.nationalTeam.status.pre_market')
+      case 'after_hours':
+        return t('etfShares.nationalTeam.status.after_hours')
+      case 'closed':
+        return t('etfShares.nationalTeam.status.closed')
+      default:
+        return t('etfShares.nationalTeam.status.unknown')
+    }
+  }
+
+  const alertKindLabel = (kind: string) => {
+    switch (kind) {
+      case 'volume':
+        return t('etfShares.nationalTeam.alerts.kindVolume')
+      case 'premium':
+        return t('etfShares.nationalTeam.alerts.kindPremium')
+      case 'volume+premium':
+        return t('etfShares.nationalTeam.alerts.kindVolumePremium')
+      case 'daily_share':
+        return t('etfShares.nationalTeam.alerts.kindDailyShare')
+      default:
+        return kind
+    }
+  }
+
+  const scaleSeries = useMemo<ChartSeries[]>(() => {
+    if (category === 'total') {
+      return [
+        {
+          code: 'scale_total',
+          name: t('etfShares.nationalTeam.charts.scaleSeries'),
+          color: NATIONAL_TEAM_COLORS.scale_total,
+          values: data.series.scale_total ?? [],
+          filled: true,
+        },
+      ]
+    }
+    const meta = data.categories.find((item) => item.id === category)
+    return [
+      {
+        code: `scale_${category}`,
+        name: t('etfShares.nationalTeam.charts.categorySeries', {
+          name: categoryLabel(category, meta?.label ?? category),
+        }),
+        color: NATIONAL_TEAM_COLORS[`scale_${category}`] ?? NATIONAL_TEAM_COLORS.scale_total,
+        values: data.series[`scale_${category}`] ?? [],
+        filled: true,
+      },
+    ]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category, data, t])
+
+  const cumulativeSeries: ChartSeries[] = [
+    {
+      code: 'net_buy_cumulative',
+      name: t('etfShares.nationalTeam.charts.cumulative'),
+      color: NATIONAL_TEAM_NET_COLOR,
+      values: data.series.net_buy_cumulative ?? [],
+      filled: true,
+    },
+  ]
+  const dailySeries: ChartSeries[] = [
+    {
+      code: 'net_buy_daily',
+      name: t('etfShares.nationalTeam.charts.daily'),
+      color: NATIONAL_TEAM_COLORS.net_buy_daily,
+      values: data.series.net_buy_daily ?? [],
+    },
+  ]
+  const sortedFunds = useMemo(
+    () => [...data.funds].sort((left, right) => (right.scale_yi ?? 0) - (left.scale_yi ?? 0)),
+    [data.funds],
+  )
+
+  const categoryTabs = [
+    { id: 'total', label: t('etfShares.nationalTeam.categories.total') },
+    ...data.categories.map((item) => ({ id: item.id, label: categoryLabel(item.id, item.label) })),
+  ]
+  const chartUnit = t('etfShares.nationalTeam.charts.unit')
+
+  const updateDraft = <K extends keyof NationalTeamConfig>(
+    key: K,
+    value: NationalTeamConfig[K],
+  ) => {
+    draftDirty.current = true
+    setDraft((current) => (current ? { ...current, [key]: value } : current))
+  }
+
+  const updateNumber = (key: keyof NationalTeamConfig, raw: string) => {
+    const value = Number(raw)
+    if (!Number.isFinite(value)) return
+    draftDirty.current = true
+    setDraft((current) => (current ? { ...current, [key]: value } : current))
+  }
+
+  const saveConfig = async () => {
+    if (!draft || saving) return
+    setSaving(true)
+    try {
+      const saved = await etfSharesApi.nationalTeamConfig(draft)
+      draftDirty.current = false
+      setDraft(saved)
+      setLive((current) => (current ? { ...current, config: saved } : current))
+      toast(t('etfShares.nationalTeam.config.saved'), 'success')
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : t('etfShares.nationalTeam.config.saveFailed'),
+        'error',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const testNotify = async () => {
+    if (testing) return
+    setTesting(true)
+    try {
+      const result = await etfSharesApi.nationalTeamTestNotify()
+      if (result.success) {
+        toast(t('etfShares.nationalTeam.config.testSent', { channels: result.channels ?? 0 }), 'success')
+      } else {
+        toast(result.error || t('etfShares.nationalTeam.config.testFailed'), 'error')
+      }
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : t('etfShares.nationalTeam.config.testFailed'),
+        'error',
+      )
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const liveFunds = live?.funds ?? []
+  const liveAlerts = live?.alerts ?? []
+
+  return (
+    <div className="space-y-4">
+      <section className="card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.table.title')}</h2>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="secondary" className="text-[10px]">
+              {t('etfShares.nationalTeam.fundCount', { count: data.funds.length })}
+            </Badge>
+            {data.as_of && (
+              <Badge variant="secondary" className="text-[10px]">
+                {data.as_of}
+              </Badge>
+            )}
+          </div>
+        </div>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          {t('etfShares.nationalTeam.caveat')}
+        </p>
+      </section>
+
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        {data.metrics.map((metric) => (
+          <MetricCard
+            key={metric.id}
+            metric={metric}
+            label={metricLabel(metric)}
+            unit={chartUnit}
+            color={metricColor(metric.id)}
+            digits={metric.id === 'scale_total' ? 0 : 1}
+            deltaLabel={t('etfShares.nationalTeam.deltaLabel')}
+          />
+        ))}
+      </div>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span
+              className="h-4 w-1 rounded"
+              style={{ backgroundColor: NATIONAL_TEAM_COLORS.scale_total }}
+            />
+            <h2 className="text-[13px] font-semibold">
+              {t('etfShares.nationalTeam.charts.scaleTitle')}
+            </h2>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {categoryTabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCategory(item.id)}
+                aria-pressed={category === item.id}
+                className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                  category === item.id
+                    ? 'border-transparent bg-accent/70 font-medium text-foreground'
+                    : 'border-border/60 text-muted-foreground hover:bg-accent/40'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="px-2 pb-2 pt-3 md:px-4">
+          <ShareChart
+            dates={data.dates}
+            series={scaleSeries}
+            emptyText={t('etfShares.nationalTeam.charts.empty')}
+            unitLabel={chartUnit}
+            valueUnit={chartUnit}
+            valueDigits={0}
+            ariaLabel={t('etfShares.nationalTeam.charts.scaleTitle')}
+          />
+        </div>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <section className="card overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
+            <span
+              className="h-4 w-1 rounded"
+              style={{ backgroundColor: NATIONAL_TEAM_NET_COLOR }}
+            />
+            <h2 className="text-[13px] font-semibold">
+              {t('etfShares.nationalTeam.charts.cumulativeTitle')}
+            </h2>
+          </div>
+          <div className="px-2 pb-2 pt-3 md:px-4">
+            <ShareChart
+              dates={data.dates}
+              series={cumulativeSeries}
+              emptyText={t('etfShares.nationalTeam.charts.empty')}
+              unitLabel={chartUnit}
+              valueUnit={chartUnit}
+              valueDigits={1}
+              zeroBased
+              ariaLabel={t('etfShares.nationalTeam.charts.cumulativeTitle')}
+            />
+          </div>
+        </section>
+        <section className="card overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
+            <span
+              className="h-4 w-1 rounded"
+              style={{ backgroundColor: NATIONAL_TEAM_COLORS.net_buy_daily }}
+            />
+            <h2 className="text-[13px] font-semibold">
+              {t('etfShares.nationalTeam.charts.dailyTitle')}
+            </h2>
+          </div>
+          <div className="px-2 pb-2 pt-3 md:px-4">
+            <ShareChart
+              dates={data.dates}
+              series={dailySeries}
+              emptyText={t('etfShares.nationalTeam.charts.empty')}
+              unitLabel={chartUnit}
+              valueUnit={chartUnit}
+              valueDigits={1}
+              zeroBased
+              ariaLabel={t('etfShares.nationalTeam.charts.dailyTitle')}
+            />
+          </div>
+        </section>
+      </div>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.table.title')}</h2>
+          <span className="text-[11px] text-muted-foreground">
+            {t('etfShares.nationalTeam.table.hint')}
+          </span>
+        </div>
+        {sortedFunds.length === 0 ? (
+          <div className="flex h-[120px] items-center justify-center text-[12px] text-muted-foreground">
+            {t('etfShares.nationalTeam.table.empty')}
+          </div>
+        ) : (
+          <div className="overflow-x-auto scrollbar">
+            <table className="w-full min-w-[920px] text-[12px]">
+              <thead>
+                <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
+                  <th className="px-3 py-2 font-medium">{t('etfShares.nationalTeam.table.fund')}</th>
+                  <th className="px-3 py-2 font-medium">{t('etfShares.nationalTeam.table.category')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.shares')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.delta')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.deltaPct')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.nav')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.scale')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.netBuy')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.netBuy5d')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.netBuy20d')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.latestDate')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedFunds.map((fund) => (
+                  <tr key={fund.code} className="border-b border-border/40 last:border-0">
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-sm"
+                          style={{
+                            backgroundColor:
+                              NATIONAL_TEAM_COLORS[`scale_${fund.category}`] ?? '#d97706',
+                          }}
+                        />
+                        <span className="font-medium text-foreground">{fund.name}</span>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {fund.code}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {categoryLabel(fund.category, fund.category_label)}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">{formatValue(fund.latest)}</td>
+                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.delta)}`}>
+                      {formatDelta(fund.delta)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.delta_pct)}`}>
+                      {formatPercent(fund.delta_pct)}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">{formatValue(fund.nav, 3)}</td>
+                    <td className="px-3 py-2 text-right font-mono">{formatValue(fund.scale_yi, 1)}</td>
+                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.net_buy_yi)}`}>
+                      {formatDelta(fund.net_buy_yi, 1)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.net_buy_5d_yi)}`}>
+                      {formatDelta(fund.net_buy_5d_yi, 1)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.net_buy_20d_yi)}`}>
+                      {formatDelta(fund.net_buy_20d_yi, 1)}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-[11px] text-muted-foreground">
+                      {fund.latest_date ?? '--'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.live.title')}</h2>
+            {live && (
+              <Badge variant="secondary" className="text-[10px]">
+                {statusLabel(live.market_status)}
+              </Badge>
+            )}
+            {live?.as_of && (
+              <span className="text-[11px] text-muted-foreground">
+                {t('etfShares.nationalTeam.live.updatedAt', {
+                  time: live.as_of.slice(11, 19),
+                })}
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {t('etfShares.nationalTeam.live.hint')}
+          </span>
+        </div>
+        {liveFunds.length === 0 ? (
+          <div className="flex h-[120px] items-center justify-center text-[12px] text-muted-foreground">
+            {t('etfShares.nationalTeam.live.empty')}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 md:p-4 xl:grid-cols-3">
+            {liveFunds.map((fund) => {
+              const anomaly = Boolean(fund.anomaly)
+              return (
+                <div
+                  key={fund.code}
+                  className={`rounded-xl border p-3 ${
+                    anomaly
+                      ? 'border-amber-500/70 bg-amber-500/10'
+                      : 'border-border/60 bg-card/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-[12px] font-medium text-foreground">
+                        {fund.name}
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground">
+                        {fund.code} · {categoryLabel(fund.category, fund.category_label)}
+                      </div>
+                    </div>
+                    {anomaly && (
+                      <Badge variant="secondary" className="shrink-0 text-[10px]">
+                        {t('etfShares.nationalTeam.live.anomaly')}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="font-mono text-[18px] font-bold leading-none text-foreground">
+                      {formatValue(fund.price, 3)}
+                    </span>
+                    <span className={`font-mono text-[12px] ${marketSignTextClass(fund.change_pct)}`}>
+                      {formatPercent(fund.change_pct)}
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px]">
+                    <div className="flex justify-between gap-1">
+                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.turnover')}</span>
+                      <span>{formatValue(fund.turnover_yi, 1)}{chartUnit}</span>
+                    </div>
+                    <div className="flex justify-between gap-1">
+                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.volumeRatio')}</span>
+                      <span>{formatValue(fund.volume_ratio, 2)}</span>
+                    </div>
+                    <div className="flex justify-between gap-1">
+                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.premium')}</span>
+                      <span className={marketSignTextClass(fund.premium_pct)}>
+                        {formatPercent(fund.premium_pct)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-1">
+                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.scale')}</span>
+                      <span>{formatValue(fund.scale_yi, 0)}{chartUnit}</span>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <div className="border-t border-border/60 px-4 py-3">
+          <h3 className="text-[12px] font-semibold">{t('etfShares.nationalTeam.live.alertsTitle')}</h3>
+          {liveAlerts.length === 0 ? (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              {t('etfShares.nationalTeam.live.alertsEmpty')}
+            </p>
+          ) : (
+            <div className="mt-2 max-h-[220px] space-y-1.5 overflow-y-auto scrollbar">
+              {liveAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 px-2.5 py-1.5 text-[11px]"
+                >
+                  <span className="font-mono text-muted-foreground">{alert.triggered_at}</span>
+                  <Badge variant="secondary" className="text-[10px]">
+                    {alertKindLabel(alert.kind)}
+                  </Badge>
+                  <span className="min-w-0 flex-1 truncate text-foreground">{alert.message}</span>
+                  <span
+                    className={`shrink-0 ${alert.notified ? 'text-muted-foreground' : 'text-amber-600'}`}
+                    title={alert.notify_error || undefined}
+                  >
+                    {alert.notified
+                      ? t('etfShares.nationalTeam.live.notified')
+                      : alert.notify_error
+                        ? t('etfShares.nationalTeam.live.notifyFailed')
+                        : t('etfShares.nationalTeam.live.notNotified')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.config.title')}</h2>
+          <span className="text-[11px] text-muted-foreground">
+            {t('etfShares.nationalTeam.config.hint')}
+          </span>
+        </div>
+        {draft ? (
+          <div className="space-y-3 p-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {(
+                [
+                  { key: 'enabled', labelKey: 'etfShares.nationalTeam.config.enabled' },
+                  { key: 'intraday_alerts', labelKey: 'etfShares.nationalTeam.config.intradayAlerts' },
+                  { key: 'post_close_alerts', labelKey: 'etfShares.nationalTeam.config.postCloseAlerts' },
+                ] as const
+              ).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2"
+                >
+                  <Label className="text-[12px]">{t(item.labelKey)}</Label>
+                  <Switch
+                    checked={draft[item.key]}
+                    onCheckedChange={(checked) => updateDraft(item.key, checked)}
+                    aria-label={t(item.labelKey)}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {NATIONAL_TEAM_NUMBER_FIELDS.map((field) => (
+                <div key={field.key} className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">{t(field.labelKey)}</Label>
+                  <Input
+                    type="number"
+                    step={field.step}
+                    value={String(draft[field.key] ?? '')}
+                    onChange={(event) => updateNumber(field.key, event.target.value)}
+                    className="h-8 text-[12px]"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={() => void saveConfig()} disabled={saving || testing}>
+                {saving
+                  ? t('etfShares.nationalTeam.config.saving')
+                  : t('etfShares.nationalTeam.config.save')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void testNotify()}
+                disabled={saving || testing}
+              >
+                {testing
+                  ? t('etfShares.nationalTeam.config.testing')
+                  : t('etfShares.nationalTeam.config.test')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-[80px] items-center justify-center text-[12px] text-muted-foreground">
+            {t('etfShares.nationalTeam.charts.empty')}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
 function PlannedGroup({ group, label }: { group: GroupMeta; label: string }) {
   const { t } = useTranslation('configuration')
   return (
@@ -8272,7 +10211,20 @@ function EtfSharesPage() {
         if (cancelled) return
         setCurve(data)
         setLoading(false)
-        if (isMetricsPayload(data) || isWatchPayload(data)) {
+        if (isNationalTeamPayload(data)) {
+          setFocusedCode(null)
+          const pending = !data.coverage.complete
+          setFilling(pending)
+          if (pending) {
+            timer = window.setTimeout(() => {
+              if (!cancelled) void run('curve')
+            }, NATIONAL_TEAM_POLL_MS)
+          }
+        } else if (
+          isMetricsPayload(data) ||
+          isWatchPayload(data) ||
+          isMemoryComputePayload(data)
+        ) {
           setFocusedCode(null)
           setFilling(false)
         } else {
@@ -8313,6 +10265,8 @@ function EtfSharesPage() {
   const isDividendGroup = activeGroup?.id === 'dividend'
   const isNonferrousGroup = activeGroup?.id === 'nonferrous'
   const isMarginGroup = activeGroup?.id === 'margin'
+  const isNationalTeamGroup = activeGroup?.id === 'nationalTeam'
+  const isMemoryComputeGroup = activeGroup?.id === 'memoryCompute'
   const isCoalGroup = activeGroup?.id === 'coalPrice'
   const isCoalLtcGroup = activeGroup?.id === 'coalLtc'
   const isCoalMonthlyGroup = activeGroup?.id === 'coalMonthly'
@@ -8332,7 +10286,11 @@ function EtfSharesPage() {
   const isSectorDividendYieldGroup = activeGroup?.id === 'sectorDividendYield'
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
-  const pageTitle = isSz50Group
+  const pageTitle = isMemoryComputeGroup
+    ? t('etfShares.memoryCompute.title')
+    : isNationalTeamGroup
+    ? t('etfShares.nationalTeam.title')
+    : isSz50Group
     ? t('etfShares.sz50.title')
     : isDividendGroup
     ? t('etfShares.dividend.title')
@@ -8383,7 +10341,11 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.title')
                     : t('etfShares.title')
-  const pageBadge = isSz50Group
+  const pageBadge = isMemoryComputeGroup
+    ? t('etfShares.memoryCompute.badge')
+    : isNationalTeamGroup
+    ? t('etfShares.nationalTeam.badge')
+    : isSz50Group
     ? t('etfShares.sz50.badge')
     : isDividendGroup
     ? t('etfShares.dividend.badge')
@@ -8434,7 +10396,11 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.badge')
                     : t('etfShares.badge')
-  const pageSubtitle = isSz50Group
+  const pageSubtitle = isMemoryComputeGroup
+    ? t('etfShares.memoryCompute.subtitle')
+    : isNationalTeamGroup
+    ? t('etfShares.nationalTeam.subtitle')
+    : isSz50Group
     ? t('etfShares.sz50.subtitle')
     : isDividendGroup
     ? t('etfShares.dividend.subtitle')
@@ -8493,7 +10459,11 @@ function EtfSharesPage() {
   const chartTitle = t('etfShares.chart.title')
   const chartEmpty = t('etfShares.chart.empty')
   const chartYUnit = t('etfShares.chart.yUnit')
-  const loadingText = isCoalLtcGroup
+  const loadingText = isMemoryComputeGroup
+    ? t('etfShares.memoryCompute.loading')
+    : isNationalTeamGroup
+    ? t('etfShares.nationalTeam.loading')
+    : isCoalLtcGroup
     ? t('etfShares.coalLtc.loading')
     : isCoalGroup
     ? t('etfShares.coal.loading')
@@ -8534,7 +10504,11 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.loading')
                     : t('etfShares.loading')
-  const noDataText = isCoalLtcGroup
+  const noDataText = isMemoryComputeGroup
+    ? t('etfShares.memoryCompute.noData')
+    : isNationalTeamGroup
+    ? t('etfShares.nationalTeam.noData')
+    : isCoalLtcGroup
     ? t('etfShares.coalLtc.noData')
     : isCoalGroup
     ? t('etfShares.coal.noData')
@@ -8576,10 +10550,24 @@ function EtfSharesPage() {
                     ? t('etfShares.margin.noData')
                     : t('etfShares.errors.noData')
   const metricsCurve = isMetricsPayload(curve) ? curve : null
+  const nationalTeamCurve = isNationalTeamPayload(curve) ? curve : null
   const watchPayload = isWatchPayload(curve) ? curve : null
+  const memoryComputeCurve = isMemoryComputePayload(curve) ? curve : null
   const shareCurve =
-    curve && !isMetricsPayload(curve) && !isWatchPayload(curve) ? curve : null
-  const hasData = metricsCurve
+    curve &&
+    !isMetricsPayload(curve) &&
+    !isWatchPayload(curve) &&
+    !isNationalTeamPayload(curve) &&
+    !isMemoryComputePayload(curve)
+      ? curve
+      : null
+  const hasData = memoryComputeCurve
+    ? memoryComputeCurve.memory.tables.length > 0 ||
+      memoryComputeCurve.gpu.domestic.length > 0 ||
+      memoryComputeCurve.tightness.score !== null
+    : nationalTeamCurve
+    ? nationalTeamCurve.dates.length > 0 && nationalTeamCurve.funds.length > 0
+    : metricsCurve
     ? metricsCurve.metrics.length > 0 && metricsCurve.dates.length > 0
     : watchPayload
       ? watchPayload.rows.length > 0
@@ -8716,6 +10704,11 @@ function EtfSharesPage() {
       ? t('etfShares.dividendWatch.updatedCount', {
           count: watchPayload.rows.length,
         })
+      : isMemoryComputeGroup && memoryComputeCurve
+      ? t('etfShares.memoryCompute.updatedCount', {
+          count: memoryComputeCurve.coverage.trading_days,
+          total: memoryComputeCurve.coverage.target,
+        })
       : curve && 'dates' in curve && curve.dates.length > 0
       ? isCoalGroup
         ? t('etfShares.coal.updatedCount', { count: curve.coverage.trading_days })
@@ -8831,7 +10824,8 @@ function EtfSharesPage() {
                 !isScfiGroup &&
                 !isHydropowerGroup &&
                 !isHogCycleGroup &&
-                !isInventoryGroup && (
+                !isInventoryGroup &&
+                !isMemoryComputeGroup && (
                 <Select
                   value={String(days)}
                   onValueChange={(value) => setDays(Number(value))}
@@ -8986,6 +10980,10 @@ function EtfSharesPage() {
             <SectorDividendYieldDashboard data={metricsCurve} />
           ) : isDividendWatchGroup && watchPayload ? (
             <DividendWatchDashboard data={watchPayload} onChanged={handleCoalChanged} />
+          ) : isNationalTeamGroup && nationalTeamCurve ? (
+            <NationalTeamDashboard data={nationalTeamCurve} />
+          ) : isMemoryComputeGroup && memoryComputeCurve ? (
+            <MemoryComputeDashboard data={memoryComputeCurve} />
           ) : !hasData ? (
             <section className="card flex h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
               <p className="text-[13px] text-muted-foreground">{noDataText}</p>

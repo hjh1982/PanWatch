@@ -30,6 +30,7 @@ from src.platform.notifications.channels import resolve_notify_channels
 from src.platform.notifications.notifier import NotifierManager
 from src.modules.automation.agent_scheduler import AgentScheduler
 from src.modules.market.price_alert_scheduler import PriceAlertScheduler
+from src.modules.market.national_team_scheduler import NationalTeamScheduler
 from src.modules.paper_trading.paper_trading_scheduler import PaperTradingScheduler
 from src.modules.research.context_scheduler import ContextMaintenanceScheduler
 from src.modules.research.announcements.scheduler import AnnouncementScheduler
@@ -53,6 +54,7 @@ logger = logging.getLogger(__name__)
 # 全局 scheduler 实例，供 agents API 调用
 scheduler: AgentScheduler | None = None
 price_alert_scheduler: PriceAlertScheduler | None = None
+national_team_scheduler: NationalTeamScheduler | None = None
 paper_trading_scheduler: PaperTradingScheduler | None = None
 context_maintenance_scheduler: ContextMaintenanceScheduler | None = None
 announcement_scheduler: AnnouncementScheduler | None = None
@@ -1499,7 +1501,7 @@ async def lifespan(app):
         logger.warning(f"交易日历预热调度失败: {e}")
 
     global scheduler, price_alert_scheduler, paper_trading_scheduler, context_maintenance_scheduler
-    global announcement_scheduler
+    global announcement_scheduler, national_team_scheduler
     scheduler = build_scheduler()
     scheduler.start()
     logger.info("Agent 调度器已启动")
@@ -1513,6 +1515,15 @@ async def lifespan(app):
         logger.info("价格提醒调度器已启动")
     except Exception as e:
         logger.error(f"价格提醒调度器启动失败: {e}")
+    try:
+        settings = Settings()
+        national_team_scheduler = NationalTeamScheduler(
+            timezone=settings.app_timezone,
+            interval_seconds=60,
+        )
+        national_team_scheduler.start()
+    except Exception as e:
+        logger.error(f"国家队 ETF 调度器启动失败: {e}")
     try:
         settings = Settings()
         paper_trading_scheduler = PaperTradingScheduler(
@@ -1566,6 +1577,8 @@ async def lifespan(app):
         if price_alert_scheduler:
             price_alert_scheduler.shutdown()
             logger.info("价格提醒调度器已关闭")
+        if national_team_scheduler:
+            national_team_scheduler.shutdown()
         if paper_trading_scheduler:
             paper_trading_scheduler.shutdown()
             logger.info("模拟盘调度器已关闭")
