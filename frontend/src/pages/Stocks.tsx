@@ -31,7 +31,7 @@ import { getCurrentLocale } from '@/i18n'
 import { browserTimezone } from '@panwatch/base-ui'
 import { applyMarketStatuses, mergePortfolioQuotes, toQuoteMap, type Position, type PortfolioSummary, type QuoteResponse, type DisplayQuote } from '@/lib/portfolio-quotes'
 import { MarketCalendarStatus, type MarketStatus } from '@/components/MarketCalendarStatus'
-import { PortfolioIntradayChart } from '@/components/PortfolioIntradayChart'
+import { PortfolioIntradayChart, type IntradayChartMode } from '@/components/PortfolioIntradayChart'
 import { HoldingAnnouncementsCard, PortfolioCalendarCard } from '@/components/PortfolioEventCards'
 import PortfolioImportantCard from '@/components/PortfolioImportantCard'
 import PortfolioHealthCard from '@/components/PortfolioHealthCard'
@@ -177,6 +177,10 @@ export default function StocksPage() {
   const [intradayLoading, setIntradayLoading] = useState(false)
   const [intradayAccountId, setIntradayAccountId] = useState<number | null>(null)
   const [intradayRefreshedAt, setIntradayRefreshedAt] = useState<Date | null>(null)
+  const [intradayMode, setIntradayMode] = useLocalStorage<IntradayChartMode>('panwatch_stocks_intradayMode', 'value')
+  useEffect(() => {
+    if (intradayMode !== 'value' && intradayMode !== 'pct') setIntradayMode('value')
+  }, [intradayMode, setIntradayMode])
 
   // Quotes for all stocks (used in stock list)
   const [quotes, setQuotes] = useState<Record<string, DisplayQuote>>({})
@@ -1849,6 +1853,27 @@ export default function StocksPage() {
             </span>
           ) : null}
           <div className="ml-auto flex items-center gap-2">
+            <div
+              className="inline-flex items-center gap-0.5 rounded-md bg-accent/30 p-0.5"
+              role="group"
+              aria-label={stockT('stocksPage.intraday.mode')}
+            >
+              {(['value', 'pct'] as const).map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setIntradayMode(m)}
+                  aria-pressed={intradayMode === m}
+                  className={`rounded px-1.5 py-0.5 text-[11px] transition-colors ${
+                    intradayMode === m
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {stockT(m === 'value' ? 'stocksPage.intraday.modeValue' : 'stocksPage.intraday.modePct')}
+                </button>
+              ))}
+            </div>
             <Select
               value={intradayAccountId ? String(intradayAccountId) : 'all'}
               onValueChange={value => setIntradayAccountId(value === 'all' ? null : Number(value))}
@@ -1892,6 +1917,7 @@ export default function StocksPage() {
             points={intraday?.points || []}
             baseline={intraday?.summary?.baseline_market_value || 0}
             emptyText={stockT('stocksPage.intraday.empty')}
+            mode={intradayMode}
           />
         )}
       </div>

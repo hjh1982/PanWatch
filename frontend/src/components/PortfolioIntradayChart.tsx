@@ -9,11 +9,15 @@ const WIDTH = 720
 const HEIGHT = 130
 const PAD = { top: 16, right: 14, bottom: 26, left: 62 }
 
+export type IntradayChartMode = 'value' | 'pct'
+
 interface Props {
   points: PortfolioIntradayPoint[]
   /** 昨收市值,作为日内涨跌基准线。 */
   baseline: number
   emptyText: string
+  /** value=显示市值金额; pct=显示相对昨收的收益率。 */
+  mode?: IntradayChartMode
 }
 
 function formatMoney(value: number, locale: string): string {
@@ -26,32 +30,43 @@ function formatWan(value: number, locale: string): string {
     : `${(value / 10_000).toFixed(0)}万`
 }
 
+function formatSignedPct(value: number): string {
+  const rounded = Number(value.toFixed(2))
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '-' : ''
+  return `${sign}${Math.abs(rounded).toFixed(2)}%`
+}
+
 /**
  * 持仓日内市值曲线。纯 SVG + 指针追踪,不引图表依赖;
  * 虚线为昨收市值基准,曲线颜色跟随当日涨跌,悬停显示该分钟市值与日内变动。
  */
-export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
+export function PortfolioIntradayChart({ points, baseline, emptyText, mode = 'value' }: Props) {
   const { palette } = useMarketColors()
   const { t } = useTranslation('configuration')
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
   const gradientId = useId()
   const locale = getCurrentLocale() === 'en-US' ? 'en-US' : 'zh-CN'
+  const pctMode = mode === 'pct' && baseline > 0
+  const pctOf = (value: number) => ((value - baseline) / baseline) * 100
 
   const geometry = useMemo(() => {
     if (points.length < 2) return null
-    const values = points.map(p => p.market_value)
-    const rawMin = Math.min(...values, baseline)
-    const rawMax = Math.max(...values, baseline)
+    const baseValue = pctMode ? 0 : baseline
+    const series = pctMode
+      ? points.map(p => ((p.market_value - baseline) / baseline) * 100)
+      : points.map(p => p.market_value)
+    const rawMin = Math.min(...series, baseValue)
+    const rawMax = Math.max(...series, baseValue)
     const padding = (rawMax - rawMin || Math.abs(rawMax) * 0.01 || 1) * 0.12
-    const minV = Math.max(0, rawMin - padding)
+    const minV = pctMode ? rawMin - padding : Math.max(0, rawMin - padding)
     const maxV = rawMax + padding
     const range = maxV - minV || 1
     const innerW = WIDTH - PAD.left - PAD.right
     const innerH = HEIGHT - PAD.top - PAD.bottom
     const yOf = (value: number) => PAD.top + innerH - ((value - minV) / range) * innerH
-    const coords = points.map((p, i) => ({
+    const coords = points.map((_, i) => ({
       x: PAD.left + (i / (points.length - 1)) * innerW,
-      y: yOf(p.market_value),
+      y: yOf(series[i]),
     }))
     const line = coords
       .map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(2)},${c.y.toFixed(2)}`)
@@ -77,8 +92,8 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
         points.length - 1,
       ]),
     )
-    return { coords, line, area, ticks, labelIdx: ticksIdx, yOf }
-  }, [points, baseline])
+    return { coords, line, area, ticks, labelIdx: ticksIdx, yOf, baseValue }
+  }, [points, baseline, pctMode])
 
   if (!geometry) {
     return (
@@ -100,6 +115,10 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
   const active = hoverIndex == null ? null : points[hoverIndex]
   const activeCoord = hoverIndex == null ? null : geometry.coords[hoverIndex]
   const activeChange = active ? active.market_value - baseline : 0
+  const highValue = Math.max(...points.map(p => p.market_value))
+  const lowValue = Math.min(...points.map(p => p.market_value))
+  const formatExtreme = (value: number) =>
+    pctMode ? formatSignedPct(pctOf(value)) : formatWan(value, locale)
 
   const handlePointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -134,13 +153,13 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
         <span>
           {t('stocksPage.intraday.high')}
           <span className="ml-1.5 font-mono text-foreground/80">
-            {formatWan(Math.max(...points.map(p => p.market_value)), locale)}
+            {formatExtreme(highValue)}
           </span>
         </span>
         <span>
           {t('stocksPage.intraday.low')}
           <span className="ml-1.5 font-mono text-foreground/80">
-            {formatWan(Math.min(...points.map(p => p.market_value)), locale)}
+            {formatExtreme(lowValue)}
           </span>
         </span>
       </div>
@@ -181,7 +200,7 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
                 fill="hsl(var(--muted-foreground))"
                 fontSize={10}
               >
-                {formatWan(tick.value, locale)}
+                {pctMode ? formatSignedPct(tick.value) : formatWan(tick.value, locale)}
               </text>
             </g>
           ))}
@@ -190,8 +209,8 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
           <line
             x1={PAD.left}
             x2={WIDTH - PAD.right}
-            y1={geometry.yOf(baseline)}
-            y2={geometry.yOf(baseline)}
+            y1={geometry.yOf(geometry.baseValue)}
+            y2={geometry.yOf(geometry.baseValue)}
             stroke="hsl(var(--muted-foreground))"
             strokeWidth={1}
             strokeDasharray="4 4"
@@ -199,12 +218,12 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
           />
           <text
             x={WIDTH - PAD.right}
-            y={geometry.yOf(baseline) - 5}
+            y={geometry.yOf(geometry.baseValue) - 5}
             textAnchor="end"
             fill="hsl(var(--muted-foreground))"
             fontSize={10}
           >
-            {t('stocksPage.intraday.baseline')} {formatWan(baseline, locale)}
+            {t('stocksPage.intraday.baseline')} {pctMode ? '0.00%' : formatWan(baseline, locale)}
           </text>
 
           <path d={geometry.area} fill={`url(#${gradientId})`} stroke="none" />
@@ -257,19 +276,34 @@ export function PortfolioIntradayChart({ points, baseline, emptyText }: Props) {
             }}
           >
             <div className="font-mono text-[11px] text-muted-foreground">{active.time}</div>
-            <div className="font-mono text-[13px] font-semibold text-foreground">
-              {formatMoney(active.market_value, locale)}
-            </div>
-            <div className={`font-mono text-[11px] ${marketSignTextClass(activeChange)}`}>
-              {activeChange >= 0 ? '+' : ''}
-              {formatMoney(activeChange, locale)}
-              {baseline > 0 && (
-                <span className="ml-1">
-                  ({activeChange >= 0 ? '+' : ''}
-                  {((activeChange / baseline) * 100).toFixed(2)}%)
-                </span>
-              )}
-            </div>
+            {pctMode ? (
+              <>
+                <div className={`font-mono text-[13px] font-semibold ${marketSignTextClass(activeChange)}`}>
+                  {formatSignedPct(pctOf(active.market_value))}
+                </div>
+                <div className="font-mono text-[11px] text-muted-foreground">
+                  {formatMoney(active.market_value, locale)}
+                  <span className={`ml-1.5 ${marketSignTextClass(activeChange)}`}>
+                    {activeChange >= 0 ? '+' : ''}{formatMoney(activeChange, locale)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-mono text-[13px] font-semibold text-foreground">
+                  {formatMoney(active.market_value, locale)}
+                </div>
+                <div className={`font-mono text-[11px] ${marketSignTextClass(activeChange)}`}>
+                  {activeChange >= 0 ? '+' : ''}
+                  {formatMoney(activeChange, locale)}
+                  {baseline > 0 && (
+                    <span className="ml-1">
+                      ({formatSignedPct(pctOf(active.market_value))})
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
