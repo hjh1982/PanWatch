@@ -19,7 +19,7 @@ echo "▶ [2/5] 打包代码..."
 HASH="$(git rev-parse --short HEAD)"
 DIRTY="$(git status --porcelain | grep -v '^?? .DS_Store$' || true)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-TMP_TAR="$(mktemp /tmp/panwatch-deploy.XXXXXX.tar.gz)"
+TMP_TAR="$(mktemp /tmp/panwatch-deploy.XXXXXX)"
 trap 'rm -f "$TMP_TAR"' EXIT
 if [ -z "$DIRTY" ]; then
   TAG="$HASH"

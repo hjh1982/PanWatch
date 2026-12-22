@@ -1,7 +1,7 @@
 """给 NAS 构建上下文的 Dockerfile 打国内镜像源补丁（幂等）。
 
 只改 ~/panwatch-build/Dockerfile，不改仓库源码。
-官方源在 NAS 容器内不稳定：npm → npmmirror，PyPI → 清华镜像。
+官方源在 NAS 容器内不稳定：npm → npmmirror，PyPI → 清华镜像，Debian apt → 阿里云镜像。
 """
 from pathlib import Path
 
@@ -17,6 +17,10 @@ PATCHES = [
     (
         "&& pip install --no-cache-dir --no-compile --prefix=/install -r /tmp/requirements-runtime.txt",
         "&& pip install --no-cache-dir --no-compile --prefix=/install -i https://pypi.tuna.tsinghua.edu.cn/simple -r /tmp/requirements-runtime.txt",
+    ),
+    (
+        "RUN apt-get update && apt-get install -y --no-install-recommends \\\n",
+        "RUN for f in /etc/apt/sources.list /etc/apt/sources.list.d/*; do if [ -f \"$f\" ]; then sed -i -E 's#https?://deb\\.debian\\.org/debian#https://mirrors.aliyun.com/debian#g' \"$f\"; fi; done \\\n    && apt-get update && apt-get install -y --no-install-recommends \\\n",
     ),
 ]
 
