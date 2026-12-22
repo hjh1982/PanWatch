@@ -197,3 +197,102 @@ def test_曲线接口转发生猪分组(monkeypatch):
     assert response.status_code == 200
     assert refresh.status_code == 200
     assert calls == [("hogCycle", 90, False), ("hogCycle", 90, True)]
+
+
+def test_Mysteel文章解析能繁母猪():
+    article = (
+        "<html><body><p>Mysteel解读：能繁母猪持续去化</p>"
+        "<p>2026年11月样本养殖场能繁母猪存栏463.9万头，环比降幅1.55%，同比降幅10.77%。</p>"
+        "<p>其中规模场能繁母猪存栏449.8万头，环比下降1.62%，同比降幅10.23%。</p>"
+        "</body></html>"
+    )
+    parsed = service.parse_mysteel_sow(
+        article, title="Mysteel解读：能繁母猪持续去化", url="https://ncp.mysteel.com/a/1.html"
+    )
+    assert parsed["month"] == "2026-11"
+    assert parsed["total"] == 463.9
+    assert parsed["mom_pct"] == -1.55
+    assert parsed["yoy_pct"] == -10.77
+    assert parsed["scale_total"] == 449.8
+    assert parsed["title"] == "Mysteel解读：能繁母猪持续去化"
+    assert parsed["url"] == "https://ncp.mysteel.com/a/1.html"
+    assert parsed["source"] == "上海钢联（Mysteel）"
+
+
+def test_Mysteel解析上涨口径与缺失():
+    assert service.parse_mysteel_sow("") is None
+    assert service.parse_mysteel_sow("<p>无数据</p>") is None
+    parsed = service.parse_mysteel_sow(
+        "<p>2026年10月能繁母猪存栏470.2万头，环比上涨0.5%，同比增长2.1%</p>"
+    )
+    assert parsed["month"] == "2026-10"
+    assert parsed["total"] == 470.2
+    assert parsed["mom_pct"] == 0.5
+    assert parsed["yoy_pct"] == 2.1
+    assert parsed["scale_total"] is None
+
+
+def test_Mysteel能繁加载扫描分页并缓存(monkeypatch):
+    page1 = '<ul><li><span>2026-12-01</span><a href="https://ncp.mysteel.com/a/other.html" title="生猪价格周报"></a></li></ul>'
+    page2 = '<ul><li><span>2026-12-04 16:26</span><a href="https://ncp.mysteel.com/a/1.html" title="Mysteel解读：能繁母猪持续去化"></a></li></ul>'
+    article = "<p>2026年11月样本养殖场能繁母猪存栏463.9万头，环比降幅1.55%，同比降幅10.77%</p>"
+    fetched = []
+
+    def fake_fetch(url):
+        fetched.append(url)
+        if url == service._MYSTEEL_LIST_URL.format(page=1):
+            return page1
+        if url == service._MYSTEEL_LIST_URL.format(page=2):
+            return page2
+        if url == "https://ncp.mysteel.com/a/1.html":
+            return article
+        raise AssertionError(url)
+
+    monkeypatch.setattr(service, "_fetch_mysteel", fake_fetch)
+    parsed = service._load_mysteel_sow(force=True)
+    assert parsed["total"] == 463.9
+    assert parsed["url"] == "https://ncp.mysteel.com/a/1.html"
+    assert fetched == [
+        service._MYSTEEL_LIST_URL.format(page=1),
+        service._MYSTEEL_LIST_URL.format(page=2),
+        "https://ncp.mysteel.com/a/1.html",
+    ]
+
+    cached = service._load_mysteel_sow()
+    assert cached == parsed
+    assert len(fetched) == 3
+
+
+def test_Mysteel抓取失败回退旧缓存(monkeypatch):
+    previous = {"month": "2026-10", "total": 470.2, "mom_pct": -0.5, "yoy_pct": -8.0}
+    service._store.set("mysteel_sow", previous, ttl_sec=-1)
+
+    def fail(url):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(service, "_fetch_mysteel", fail)
+    assert service._load_mysteel_sow(force=True) == previous
+
+
+def test_payload包含第三方能繁口径():
+    third = {
+        "month": "2026-11",
+        "total": 463.9,
+        "mom_pct": -1.55,
+        "yoy_pct": -10.77,
+        "scale_total": 449.8,
+        "title": "Mysteel解读：能繁母猪持续去化",
+        "url": "https://ncp.mysteel.com/a/1.html",
+        "source": "上海钢联（Mysteel）",
+    }
+    payload = service.build_payload(
+        {"2026-09": {"sow": 3602}},
+        {"hog_price": {"2026-11-18": 9.32}, "corn": {"2026-11-18": 2334}},
+        third,
+    )
+    assert payload["third_party"] == third
+    sources = {source["id"]: source for source in payload["sources"]}
+    assert sources["mysteel_sow"]["latest"] == "2026-11"
+    assert sources["mysteel_sow"]["url"] == third["url"]
+    assert "第三方口径" in payload["scope"]
+    assert service.build_payload({}, {})["third_party"] is None

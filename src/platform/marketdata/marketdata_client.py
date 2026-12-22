@@ -153,6 +153,12 @@ def md_news_by_keyword(keyword: str) -> list:
     return [_article_to_newsitem(a) for a in arts]
 
 
+def md_flash_news(limit: int = 100, market: str = "CN") -> list:
+    """7x24 快讯(cls/sina/eastmoney 主备),返回 list[NewsItem]。同步。"""
+    items = get_market_data().flash_news(market=market, limit=limit)
+    return [_article_to_newsitem(a) for a in items]
+
+
 def md_stock_data(symbols: list[str], market: str) -> list:
     """返回 list[StockData](旧 AkshareCollector.get_stock_data 同形)。同步。"""
     from src.platform.marketdata.models import MarketCode, StockData

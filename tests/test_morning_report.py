@@ -53,6 +53,7 @@ def _sample_data() -> dict:
         "coal": ["CCTD秦皇岛动力煤5500 700元/吨"],
         "alu": ["沪铝主力 20000 (+0.50%)"],
         "hog": ["外三元生猪 15.20 元/公斤（2026-11-09，较前日 +0.50%，来源：中国养猪网）"],
+        "rumors": ["韭研公社·八卦猫（12-21）热点传闻：测试传闻"],
         "timestamp": "2026-11-10T08:00:00",
     }
 
@@ -72,6 +73,7 @@ def test_sina_hq_parses_gb18030_lines(monkeypatch):
 
 def test_us_market_missing_items_marked_unavailable(monkeypatch):
     """未获取的行情项标注「暂未获取」，不编造。"""
+    monkeypatch.setattr(mr, "_local_quotes", lambda symbols, market: {})
     monkeypatch.setattr(mr, "_sina_hq", lambda codes: {})
     us, tech, cn = mr._fetch_us_market()
     assert all("暂未获取" in line for line in us + tech + cn)
@@ -79,13 +81,73 @@ def test_us_market_missing_items_marked_unavailable(monkeypatch):
     assert any(line.startswith("Anthropic ") for line in tech)
 
 
+def test_us_market_prefers_local_quotes(monkeypatch):
+    """本地行情覆盖全部美股/科技/中概时，不再调用新浪行情。"""
+    quotes = {}
+    for sym, name, _ in mr.US_INDICES + mr.US_TECHS + mr.CN_STOCKS:
+        quotes[sym] = {"symbol": sym, "name": name, "current_price": 100.0, "change_pct": 1.25}
+
+    monkeypatch.setattr(mr, "_local_quotes", lambda symbols, market: quotes)
+
+    def fail(codes):
+        raise AssertionError("本地齐全时不应调用新浪")
+
+    monkeypatch.setattr(mr, "_sina_hq", fail)
+    us, tech, cn = mr._fetch_us_market()
+    assert us[0] == "道琼斯 +1.25%（来源：本地行情）"
+    assert tech[0] == "英伟达 100.00 (+1.25%)"
+    assert cn[0] == "阿里巴巴 100.00 (+1.25%)"
+
+
+def test_us_market_falls_back_to_sina_for_missing_only(monkeypatch):
+    """本地缺失项才回退新浪，且只请求缺失的代码。"""
+    quotes = {".DJI": {"symbol": ".DJI", "current_price": 49799.83, "change_pct": 0.45}}
+    captured = {}
+
+    def fake_local(symbols, market):
+        assert market == "US"
+        return quotes
+
+    def fake_sina(codes):
+        captured["codes"] = codes
+        return {}
+
+    monkeypatch.setattr(mr, "_local_quotes", fake_local)
+    monkeypatch.setattr(mr, "_sina_hq", fake_sina)
+    us, tech, cn = mr._fetch_us_market()
+    assert us[0].startswith("道琼斯 +0.45%（来源：本地行情）")
+    assert us[1] == "纳斯达克 暂未获取"
+    assert "gb_dia" not in captured["codes"]
+    assert "NVDA" not in captured["codes"] and "gb_nvda" in captured["codes"]
+
+
 def test_commodities_change_pct(monkeypatch):
-    """商品涨跌幅按最新价与昨收（字段7）计算。"""
+    """商品涨跌幅按最新价与昨收（字段7）计算；本地无 XAU 时回退新浪。"""
     fields = [""] * 14
     fields[0], fields[7], fields[13] = "2600", "2580", "纽约黄金"
+    monkeypatch.setattr(mr, "_local_commodities", lambda: [])
     monkeypatch.setattr(mr, "_sina_hq", lambda codes: {c: fields for c in codes})
     lines = mr._fetch_commodities()
     assert lines[0] == "纽约黄金 2600 (+0.78%)"
+
+
+def test_commodities_prefers_local_gold(monkeypatch):
+    """伦敦金现货优先用本地商品行情，本地齐全时不再向新浪要 hf_XAU。"""
+    fields = [""] * 14
+    fields[0], fields[7], fields[13] = "2600", "2580", "纽约黄金"
+    captured = {}
+
+    def fake_sina(codes):
+        captured["codes"] = codes
+        return {c: fields for c in codes}
+
+    monkeypatch.setattr(mr, "_local_commodities", lambda: [
+        {"symbol": "XAU", "name": "伦金", "current_price": 3606.72, "change_pct": -0.33},
+    ])
+    monkeypatch.setattr(mr, "_sina_hq", fake_sina)
+    lines = mr._fetch_commodities()
+    assert lines[-1] == "伦敦金现货 3606.72 (-0.33%)"
+    assert "hf_XAU" not in captured["codes"]
 
 
 def test_coal_prices_come_from_database(monkeypatch):
@@ -163,7 +225,7 @@ def test_margin_lines_marked_unavailable_without_rows(monkeypatch):
 
 
 def test_hog_lines_include_price_ratio_and_sow(monkeypatch):
-    """生猪跟踪：日度价格、猪粮比与能繁母猪存栏；行业动态走关键词快讯。"""
+    """生猪跟踪：日度价格、猪粮比、官方与钢联样本能繁、第三方动态与行业动态。"""
     from src.modules.market import hog_cycle_service
 
     monkeypatch.setattr(hog_cycle_service, "get_curve_payload", lambda group_id, days: {
@@ -175,13 +237,53 @@ def test_hog_lines_include_price_ratio_and_sow(monkeypatch):
         "metrics": [
             {"id": "sow", "latest": 4035.0, "latest_date": "2026-10-31"},
         ],
+        "third_party": {
+            "month": "2026-11",
+            "total": 463.9,
+            "mom_pct": -1.55,
+            "yoy_pct": -10.77,
+            "source": "上海钢联（Mysteel）",
+        },
     })
-    monkeypatch.setattr(mr, "_fetch_keyword_news", lambda hours, keywords, limit: ["四川启动猪肉收储"])
+    monkeypatch.setattr(mr, "_keyword_news", lambda hours, keywords, limit: ["四川启动猪肉收储"])
+    monkeypatch.setattr(mr, "_hog_third_party_mentions", lambda: ["第三方口径动态：12-18 涌益咨询样本能繁环比下降"])
     lines = mr._fetch_hog()
     assert lines[0] == "外三元生猪 15.20 元/公斤（2026-11-09，较前日 +0.53%，来源：中国养猪网）"
     assert lines[1].startswith("猪粮比 6.45:1")
     assert lines[2] == "能繁母猪存栏 4035 万头（2026-10，来源：农业农村部）"
-    assert lines[3] == "生猪行业动态：四川启动猪肉收储"
+    assert lines[3] == "能繁母猪（钢联样本）463.9 万头（2026-11，环比 -1.55%，同比 -10.77%，来源：上海钢联）"
+    assert lines[4].startswith("第三方口径动态：")
+    assert lines[5] == "生猪行业动态：四川启动猪肉收储"
+
+
+def test_hog_third_party_mentions_filters_orgs(monkeypatch):
+    """能繁母猪第三方口径动态只保留近 7 天提及涌益/卓创的本地新闻。"""
+    import datetime
+    from types import SimpleNamespace
+    from src.platform.marketdata import marketdata_client
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    old = now - datetime.timedelta(days=10)
+    articles = [
+        SimpleNamespace(
+            title="涌益咨询：11月样本能繁母猪存栏环比下降",
+            content="涌益咨询数据显示环比下降1.2%",
+            publish_time=now,
+        ),
+        SimpleNamespace(
+            title="卓创资讯：能繁母猪去化延续",
+            content="卓创资讯监测环比下降",
+            publish_time=now - datetime.timedelta(hours=2),
+        ),
+        SimpleNamespace(title="能繁母猪新闻", content="不含机构名", publish_time=now),
+        SimpleNamespace(title="涌益旧闻", content="涌益", publish_time=old),
+    ]
+    monkeypatch.setattr(marketdata_client, "md_news_by_keyword", lambda kw: articles)
+    lines = mr._hog_third_party_mentions(limit=2)
+    assert len(lines) == 2
+    assert all(line.startswith("第三方口径动态：") for line in lines)
+    assert any("卓创" in line for line in lines)
+    assert all("旧闻" not in line for line in lines)
 
 
 def test_fx_uses_homepage_dollar_index_and_drops_us10y(monkeypatch):
@@ -198,8 +300,28 @@ def test_fx_uses_homepage_dollar_index_and_drops_us10y(monkeypatch):
     lines = mr._fetch_fx()
     assert lines[0].startswith("离岸人民币(USD/CNH) 7.10")
     assert lines[1].startswith("在岸人民币(USD/CNY) 7.08")
-    assert lines[2] == "美元指数 98.50 (+0.12%)（来源：新浪行情）"
+    assert lines[2] == "美元指数 98.50 (+0.12%)（来源：本地行情）"
     assert not any("美债" in line for line in lines)
+
+
+def test_fx_prefers_local_cnh(monkeypatch):
+    """本地有离岸人民币时不请求新浪 fx_susdcnh，仅取在岸人民币。"""
+    from src.modules.market.api import market as market_api
+
+    captured = {}
+
+    def fake_sina(codes):
+        captured["codes"] = codes
+        return {"fx_susdcny": ["", "7.08"]}
+
+    monkeypatch.setattr(mr, "_sina_hq", fake_sina)
+    monkeypatch.setattr(market_api, "build_commodities", lambda: [
+        {"symbol": "CNH", "name": "离岸人民币", "current_price": 7.1012, "change_pct": 0.05},
+        {"symbol": "USDX", "name": "美元指数", "current_price": 98.5, "change_pct": 0.12},
+    ])
+    lines = mr._fetch_fx()
+    assert lines[0] == "离岸人民币(USD/CNH) 7.1012（来源：本地行情）"
+    assert captured["codes"] == ["fx_susdcny"]
 
 
 def test_fx_dollar_index_marked_unavailable(monkeypatch):
@@ -298,12 +420,14 @@ def test_collect_refreshes_statistics_before_fetch(monkeypatch):
     monkeypatch.setattr(
         mr, "_fetch_commodity_industry", mark("fetch", (["coal"], ["alu"], ["hog"]))
     )
+    monkeypatch.setattr(mr, "_fetch_rumors", mark("fetch", ["rumors"]))
 
     data = asyncio.run(mr.MorningReportAgent().collect(_context()))
     assert events[0] == "refresh"
     assert set(events[1:]) == {"fetch"}
     assert data["statistics_refresh"]["total"] == 2
     assert data["hog"] == ["hog"]
+    assert data["rumors"] == ["rumors"]
 
 
 def test_refresh_statistics_closes_session(monkeypatch):
@@ -336,9 +460,15 @@ def test_build_prompt_contains_all_sections():
     """Prompt 包含全部数据分区，系统提示词内置于代码。"""
     system, user = mr.MorningReportAgent().build_prompt(_sample_data(), _context())
     assert "A股盘前策略分析师" in system
-    for section in ["隔夜美股", "商品", "汇率", "亚太早盘", "国内快讯", "A股昨日", "动力煤", "电解铝", "生猪"]:
+    assert "**五、市场小作文**" in system
+    assert "**六、今日关注与策略**" in system
+    for section in [
+        "隔夜美股", "商品", "汇率", "亚太早盘", "国内快讯", "A股昨日",
+        "动力煤", "电解铝", "生猪", "市场小作文",
+    ]:
         assert section in user
     assert "测试快讯" in user
+    assert "测试传闻" in user
 
 
 def test_analyze_splits_subtitle_and_saves_history(monkeypatch):
@@ -438,20 +568,29 @@ def test_brief_sections_bullets_become_topic_table():
         "· 美股：道指 +0.5%",
         "· 商品：金油铜齐涨",
         "",
-        "**五、今日关注与策略**",
+        "**五、市场小作文**",
+        "· 传闻：寒武纪回应小作文，消息不实",
+        "",
+        "**六、今日关注与策略**",
         "维持均衡配置，关注煤炭与电解铝。",
         "以上内容由AI生成，仅供参考，不构成投资建议",
     ])
     sections = morning_page.brief_sections(content)
-    assert [s["heading"] for s in sections] == ["一、隔夜全球市场", "五、今日关注与策略"]
+    assert [s["heading"] for s in sections] == [
+        "一、隔夜全球市场", "五、市场小作文", "六、今日关注与策略",
+    ]
     first = sections[0]
     assert "table" in first and "paragraphs" not in first
     rows = first["table"]["rows"]
     assert rows[0] == [{"text": "美股"}, {"text": "道指 +0.5%"}]
     assert rows[1] == [{"text": "商品"}, {"text": "金油铜齐涨"}]
-    second = sections[1]
-    assert "table" not in second
-    assert second["paragraphs"] == ["维持均衡配置，关注煤炭与电解铝。"]
+    rumor = sections[1]
+    assert rumor["table"]["rows"] == [
+        [{"text": "传闻"}, {"text": "寒武纪回应小作文，消息不实"}],
+    ]
+    last = sections[2]
+    assert "table" not in last
+    assert last["paragraphs"] == ["维持均衡配置，关注煤炭与电解铝。"]
 
 
 def test_brief_sections_default_topic_without_colon():
@@ -653,3 +792,187 @@ def test_bark_send_payload_and_truncation(monkeypatch):
     assert payload["url"] == "http://x/history"
     assert len(payload["body"].encode("utf-8")) <= bark.MAX_BODY + len("\n…(内容过长已截断)".encode("utf-8"))
     assert payload["body"].endswith("…(内容过长已截断)")
+
+
+def test_fetch_news_prefers_local_when_window_covered(monkeypatch):
+    """本地快讯覆盖近 24 小时时不再请求新浪 7x24。"""
+    now = mr._cn_now()
+    local = [
+        (now - datetime.timedelta(hours=1), "本地快讯一"),
+        (now - datetime.timedelta(hours=25), "本地快讯二"),
+    ]
+    called = []
+    monkeypatch.setattr(mr, "_local_flash_news", lambda **kwargs: local)
+    monkeypatch.setattr(mr, "_sina_7x24", lambda **kwargs: called.append(1) or [])
+    news = mr._fetch_news()
+    assert called == []
+    assert news == [
+        f"{local[0][0]:%m-%d %H:%M} 本地快讯一",
+        f"{local[1][0]:%m-%d %H:%M} 本地快讯二",
+    ]
+
+
+def test_fetch_news_merges_external_when_local_gap(monkeypatch):
+    """本地最早一条落在 24 小时窗口内（未覆盖窗口起点）时补抓新浪并去重。"""
+    now = mr._cn_now()
+    local = [(now - datetime.timedelta(hours=1), "本地快讯A")]
+    external = [
+        (now - datetime.timedelta(hours=2), "新浪快讯B"),
+        (now - datetime.timedelta(hours=3), "本地快讯A"),
+    ]
+    monkeypatch.setattr(mr, "_local_flash_news", lambda **kwargs: local)
+    monkeypatch.setattr(mr, "_sina_7x24", lambda **kwargs: external)
+    news = mr._fetch_news()
+    assert news == [
+        f"{local[0][0]:%m-%d %H:%M} 本地快讯A",
+        f"{external[0][0]:%m-%d %H:%M} 新浪快讯B",
+    ]
+
+
+def test_keyword_news_prefers_local_articles(monkeypatch):
+    """关键词新闻本地有结果时不再回退新浪。"""
+    from src.platform.marketdata import marketdata_client
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    article = SimpleNamespace(
+        title="煤矿事故通报", content="详情", publish_time=now, external_id="1",
+    )
+    monkeypatch.setattr(
+        marketdata_client, "md_news_by_keyword",
+        lambda kw: [article] if kw == "矿难" else [],
+    )
+    monkeypatch.setattr(mr, "_fetch_keyword_news", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("本地有结果不应走新浪")
+    ))
+    assert mr._keyword_news(72, ["矿难"], 3) == ["煤矿事故通报"]
+
+
+def test_keyword_news_falls_back_to_sina(monkeypatch):
+    from src.platform.marketdata import marketdata_client
+
+    monkeypatch.setattr(marketdata_client, "md_news_by_keyword", lambda kw: [])
+    captured = {}
+
+    def fake(hours, keywords, limit, max_pages=20):
+        captured["args"] = (hours, keywords, limit, max_pages)
+        return ["新浪兜底新闻"]
+
+    monkeypatch.setattr(mr, "_fetch_keyword_news", fake)
+    assert mr._keyword_news(72, ["矿难"], 2, max_pages=5) == ["新浪兜底新闻"]
+    assert captured["args"] == (72, ["矿难"], 2, 5)
+
+
+def test_extract_jyg_body_picks_rumor_section():
+    """韭研公社正文从 __NUXT__ 转义 HTML 提取「热点传闻」段，遇下一小节停止。"""
+    html = (
+        "<p>免责声明</p>"
+        "<p>热点传闻</p>"
+        "<p>传某公司大模型订单落地</p>"
+        "<p>个股信息差</p>"
+        "<p>其他内容</p>"
+    )
+    escaped = (
+        html.replace("<", r"\u003C")
+        .replace(">", r"\u003E")
+        .replace("/", r"\u002F")
+        .replace('"', r"\"")
+    )
+    page = f'window.__NUXT__={{content:"{escaped}",url:"https://x"}}'
+    assert mr._extract_jyg_body(page) == "传某公司大模型订单落地"
+    assert mr._extract_jyg_body("") == ""
+    assert mr._extract_jyg_body("<html>no nuxt</html>") == ""
+
+
+def test_fetch_rumors_combines_post_and_local_news(monkeypatch):
+    now = mr._cn_now()
+    article = SimpleNamespace(
+        title="关于小作文的澄清", content="公司公告：网传不实", publish_time=now,
+    )
+    monkeypatch.setattr(mr, "_fetch_jiuyangongshe_rumors", lambda: "韭研公社·八卦猫（12-21）热点传闻：传A公司订单")
+    monkeypatch.setattr(mr, "_local_articles", lambda keywords, hours: [(now, article)])
+    lines = mr._fetch_rumors()
+    assert lines[0] == "韭研公社·八卦猫（12-21）热点传闻：传A公司订单"
+    assert lines[1] == f"{now:%m-%d %H:%M} 关于小作文的澄清｜公司公告：网传不实"
+
+
+def test_fetch_rumors_fallback_unavailable(monkeypatch):
+    monkeypatch.setattr(mr, "_fetch_jiuyangongshe_rumors", lambda: "")
+    monkeypatch.setattr(mr, "_local_articles", lambda keywords, hours: [])
+    assert mr._fetch_rumors() == ["暂未获取"]
+
+
+def test_coal_safety_news_merges_channels_and_filters(monkeypatch):
+    """煤炭安全多渠道合并：矿山安监局、国际煤炭网、本地关键词并过滤无关标题。"""
+    today = datetime.date.today()
+    recent = (today - datetime.timedelta(days=1)).isoformat()
+    old = (today - datetime.timedelta(days=20)).isoformat()
+    pages = {
+        mr._CHINAMINE_URL: (
+            f'<li><a href="./202612/t2.shtml">旧通知<span>{old}</span></a></li>'
+            f'<li><a href="./202612/t1.shtml">国家矿山安全监察局部署岁末年初煤矿安全工作<span>{recent}</span></a></li>'
+        ),
+        mr._INEN_COAL_SECURITY_URL: (
+            f'<h5><a href="https://coal.in-en.com/html/1.shtml">山西某煤矿发生事故被通报</a></h5>'
+            f'<i>{recent}</i> 来源：国际煤炭网</li>'
+        ),
+    }
+    monkeypatch.setattr(mr, "market_get", lambda url, **kwargs: pages.get(url, ""))
+    monkeypatch.setattr(mr, "_keyword_news", lambda hours, keywords, limit: [
+        "某地煤矿事故造成3人伤亡",
+        "人工智能+煤炭产业大会召开",
+        "山西某煤矿发生事故被通报",
+    ])
+    lines = mr._fetch_coal_safety_news(hours=72, limit=4)
+    assert lines[0] == f"国家矿山安全监察局：国家矿山安全监察局部署岁末年初煤矿安全工作（{recent}）"
+    assert lines[1] == f"国际煤炭网：山西某煤矿发生事故被通报（{recent}）"
+    assert "某地煤矿事故造成3人伤亡" in lines
+    assert "山西某煤矿发生事故被通报" in lines
+    assert not any("人工智能" in line for line in lines)
+
+
+def test_a_share_prefers_local_stats_and_boards(monkeypatch):
+    monkeypatch.setattr(mr, "_fetch_margin", lambda: ["两融余额 18000 亿（2026-11-09，来源：东财）"])
+    monkeypatch.setattr(mr, "_local_market_map_stats", lambda: {
+        "amount": 123456789000, "up": 3200, "down": 1800,
+    })
+    monkeypatch.setattr(mr, "_local_industry_boards", lambda: (
+        ["煤炭", "有色", "钢铁", "银行", "电力"],
+        ["传媒", "计算机", "通信", "电子", "医药"],
+    ))
+    lines = mr._fetch_a_share()
+    assert lines[0].startswith("两融余额")
+    assert lines[1] == "两市成交额约 1235 亿，上涨 3200 家/下跌 1800 家（来源：本地行情）"
+    assert lines[2] == "领涨行业：煤炭、有色、钢铁、银行、电力"
+    assert lines[3] == "领跌行业：传媒、计算机、通信、电子、医药"
+
+
+def test_local_industry_boards_ignores_synthetic_fallback(monkeypatch):
+    from src.modules.market.api import discovery
+    from src.platform.persistence import database
+
+    class FakeSession:
+        def close(self):
+            pass
+
+    real = [
+        {"code": f"BK{i:04d}", "name": f"行业{i}", "change_pct": float(i)}
+        for i in range(1, 7)
+    ]
+    synthetic = {"code": "CN_GAINERS", "name": "A股涨幅领先", "change_pct": 9.9}
+    boards = [*real, synthetic]
+
+    async def fake_hot_boards(market, mode, limit, db):
+        return boards
+
+    monkeypatch.setattr(database, "SessionLocal", FakeSession)
+    monkeypatch.setattr(discovery, "get_hot_boards", fake_hot_boards)
+    lead, lag = mr._local_industry_boards()
+    assert not any("A股涨幅领先" in name for name in lead + lag)
+    assert lead == ["行业6", "行业5", "行业4", "行业3", "行业2"]
+    assert lag == ["行业5", "行业4", "行业3", "行业2", "行业1"]
+
+    async def fewer_real(market, mode, limit, db):
+        return real[:4] + [synthetic]
+
+    monkeypatch.setattr(discovery, "get_hot_boards", fewer_real)
+    assert mr._local_industry_boards() is None

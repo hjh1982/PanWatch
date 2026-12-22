@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import calendar
+import html as html_lib
 import logging
 import re
 import threading
@@ -57,6 +58,20 @@ RATIO_ALERT = (
 )
 
 _TTL_S = 6 * 3600
+_MYSTEEL_TTL_S = 24 * 3600
+_MYSTEEL_HOST = "ncp.mysteel.com"
+_MYSTEEL_LIST_URL = "https://ncp.mysteel.com/article/p-4125-------------{page}.html"
+_MYSTEEL_MAX_PAGES = 4
+_MYSTEEL_ITEM_RE = re.compile(
+    r'<li>\s*<span[^>]*>([\d\-: ]+)</span>\s*<a[^>]+href="([^"]+)"[^>]*title="([^"]+)"',
+    re.S,
+)
+_MYSTEEL_SOW_RE = re.compile(
+    r"(\d{4})年(\d{1,2})月[^。]{0,40}?能繁母猪存栏\s*(\d+(?:\.\d+)?)\s*万头"
+)
+_MYSTEEL_SCALE_RE = re.compile(r"规模场能繁母猪存栏\s*(\d+(?:\.\d+)?)\s*万头")
+_PCT_DIRECTIONS_DOWN = frozenset({"降幅达", "降幅", "跌幅达", "跌幅", "下降", "减少", "降低", "降", "减"})
+_PCT_DIRECTIONS_UP = frozenset({"上涨", "增长", "增幅达", "增幅", "涨幅", "增加", "涨", "增"})
 _store = StatisticsStore(namespace=HOG_CYCLE_GROUP_ID, default_ttl_sec=_TTL_S)
 _lock = threading.Lock()
 
@@ -267,6 +282,107 @@ def _refresh_daily() -> dict[str, dict[str, float]]:
     return daily
 
 
+def _signed_pct(text: str, label: str) -> float | None:
+    directions = "|".join(
+        sorted(_PCT_DIRECTIONS_DOWN | _PCT_DIRECTIONS_UP, key=len, reverse=True)
+    )
+    match = re.search(
+        re.escape(label) + rf"({directions})?\s*([+-]?\d+(?:\.\d+)?)\s*%",
+        text,
+    )
+    if not match:
+        return None
+    direction, number = match.group(1) or "", float(match.group(2))
+    if direction in _PCT_DIRECTIONS_DOWN:
+        return -abs(number)
+    if direction in _PCT_DIRECTIONS_UP:
+        return abs(number)
+    return number
+
+
+def _html_text(page: str) -> str:
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()
+
+
+def parse_mysteel_sow(article: str, *, title: str = "", url: str = "") -> dict[str, Any] | None:
+    """解析 Mysteel 能繁母猪月度解读文章，返回 {month,total,mom_pct,yoy_pct,...}。"""
+    if not isinstance(article, str) or not article:
+        return None
+    text = _html_text(article)
+    match = _MYSTEEL_SOW_RE.search(text)
+    if not match:
+        return None
+    month_key = f"{int(match.group(1)):04d}-{int(match.group(2)):02d}"
+    total = _to_float(match.group(3))
+    if total is None:
+        return None
+    segment = text[match.end(): match.end() + 240]
+    scale_match = _MYSTEEL_SCALE_RE.search(text)
+    return {
+        "month": month_key,
+        "total": total,
+        "mom_pct": _signed_pct(segment, "环比"),
+        "yoy_pct": _signed_pct(segment, "同比"),
+        "scale_total": _to_float(scale_match.group(1)) if scale_match else None,
+        "title": title,
+        "url": url,
+        "source": "上海钢联（Mysteel）",
+    }
+
+
+def _fetch_mysteel(url: str) -> str | None:
+    return market_get(
+        url,
+        host_key=_MYSTEEL_HOST,
+        headers=_HEADERS,
+        parse="text",
+        min_interval_s=0.15,
+        timeout=15.0,
+        total_timeout=30.0,
+        retries=1,
+        log_label="Mysteel生猪",
+    )
+
+
+def _mysteel_sow_candidates(page: str) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for _date, url, raw_title in _MYSTEEL_ITEM_RE.findall(page or ""):
+        title = re.sub(r"<[^>]+>", "", raw_title).strip()
+        if "能繁" in title or "母猪" in title:
+            out.append((url.strip(), title))
+    return out
+
+
+def _load_mysteel_sow(*, force: bool = False) -> dict[str, Any] | None:
+    """上海钢联月度样本能繁母猪存栏（第三方口径），24h 缓存；失败返回旧值或 None。"""
+    if not force:
+        cached = _store.get("mysteel_sow")
+        if isinstance(cached, dict):
+            return cached
+    previous = _store.get("mysteel_sow", allow_stale=True)
+    data: dict[str, Any] | None = None
+    try:
+        for page_no in range(1, _MYSTEEL_MAX_PAGES + 1):
+            page = _fetch_mysteel(_MYSTEEL_LIST_URL.format(page=page_no))
+            candidates = _mysteel_sow_candidates(page)
+            for url, title in candidates:
+                article = _fetch_mysteel(url)
+                parsed = parse_mysteel_sow(article, title=title, url=url)
+                if parsed:
+                    data = parsed
+                    break
+            if data:
+                break
+    except Exception as exc:
+        logger.warning("[生猪周期] Mysteel 能繁母猪抓取失败: %s", exc)
+    if data:
+        _store.set("mysteel_sow", data, ttl_sec=_MYSTEEL_TTL_S)
+        return data
+    return previous if isinstance(previous, dict) else None
+
+
 def _aligned(
     months: dict[str, dict[str, float]],
     keys: list[str],
@@ -333,6 +449,7 @@ def _daily_ratio(
 def build_payload(
     months: dict[str, dict[str, float]],
     daily: dict[str, dict[str, float]] | None = None,
+    third_party: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     group = _require_group(HOG_CYCLE_GROUP_ID)
     daily = daily or {}
@@ -402,11 +519,23 @@ def build_payload(
             "latest": ratio_dates[-1] if ratio_dates else None,
         },
     ]
+    if third_party:
+        sources.append({
+            "id": "mysteel_sow",
+            "name": "上海钢联（Mysteel）· 样本养殖场能繁母猪存栏",
+            "url": third_party.get("url") or "https://ncp.mysteel.com/",
+            "cadence": "月度",
+            "start": third_party.get("month"),
+            "latest": third_party.get("month"),
+        })
     as_of = max(dates[-1] if dates else "", ratio_dates[-1] if ratio_dates else "") or None
     return {
         "group": group.id,
         "group_label": group.label,
-        "scope": "能繁母猪存栏、生猪价格与猪粮比：农业农村部月度/季度数据（2021 年起）+ 中国养猪网日度与实时价格",
+        "scope": (
+            "能繁母猪存栏、生猪价格与猪粮比：农业农村部月度/季度数据（2021 年起）+ 中国养猪网日度与实时价格"
+            + ("；第三方口径：上海钢联月度样本能繁母猪存栏" if third_party else "")
+        ),
         "unit": "万头 / 元/公斤 / :1",
         "as_of": as_of,
         "dates": dates,
@@ -414,6 +543,7 @@ def build_payload(
         "series": series,
         "quarterly": quarterly,
         "daily": daily_block,
+        "third_party": third_party,
         "policy": {
             "normal": NORMAL_SOW,
             "green_low": GREEN_LOW,
@@ -443,6 +573,7 @@ def _refresh_snapshot() -> None:
         with _lock:
             _load_months(force=False)
             _refresh_daily()
+            _load_mysteel_sow(force=False)
     except Exception as exc:  # 后台刷新失败不应影响本次请求
         logger.warning("[生猪周期] 后台刷新失败: %s", exc)
     finally:
@@ -473,15 +604,20 @@ def get_curve_payload(
     if not force:
         months = _cached("months")
         daily = _cached("daily")
+        third_party = _cached("mysteel_sow")
         if months is not None and daily is not None:
-            return build_payload(months, daily)
+            if third_party is None:
+                third_party = _cached("mysteel_sow", stale=True)
+                _schedule_refresh()
+            return build_payload(months, daily, third_party)
         stale_months = _cached("months", stale=True)
         stale_daily = _cached("daily", stale=True)
         if stale_months is not None and stale_daily is not None:
             # 过期数据先返回，后台补齐；避免每次 TTL 到期都阻塞几十秒。
             _schedule_refresh()
-            return build_payload(stale_months, stale_daily)
+            return build_payload(stale_months, stale_daily, _cached("mysteel_sow", stale=True))
     with _lock:
         months = _load_months(force=force)
         daily = _refresh_daily()
-    return build_payload(months, daily)
+        third_party = _load_mysteel_sow(force=force)
+    return build_payload(months, daily, third_party)
