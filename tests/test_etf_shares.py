@@ -317,7 +317,6 @@ def test_目录返回完整页签结构():
         "hydropower",
         "threeGorges",
         "hogCycle",
-        "memoryCompute",
     }
     assert [fund["code"] for fund in groups["hs300"]["funds"]] == [
         "510300",
@@ -420,9 +419,6 @@ def test_目录返回完整页签结构():
     assert groups["hogCycle"]["available"] is True
     assert groups["hogCycle"]["category"] == "hog"
     assert groups["hogCycle"]["funds"] == []
-    assert groups["memoryCompute"]["available"] is True
-    assert groups["memoryCompute"]["category"] == "market"
-    assert groups["memoryCompute"]["funds"] == []
 
 
 def test_目录接口可由前端直接调用():
@@ -442,7 +438,6 @@ def test_目录接口可由前端直接调用():
         "dividend",
         "nonferrous",
         "nationalTeam",
-        "memoryCompute",
         "margin",
         "usCompare",
         "coalPrice",

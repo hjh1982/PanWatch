@@ -184,12 +184,6 @@ GROUPS: tuple[GroupDef, ...] = (
         funds=NATIONAL_TEAM_FUNDS,
     ),
     GroupDef(
-        id="memoryCompute",
-        label="内存与算力",
-        category="market",
-        accent="#6366f1",
-    ),
-    GroupDef(
         id="margin",
         label="融资融券",
         category="market",

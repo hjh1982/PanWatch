@@ -29,7 +29,6 @@ from src.modules.market import (
     hog_cycle_service,
     hydropower_service,
     margin_service,
-    memory_compute_service,
     national_team_service,
     scfi_service,
     sector_dividend_yield_service,
@@ -131,10 +130,6 @@ def load_group_curve(
         )
     if group == national_team_service.NATIONAL_TEAM_GROUP_ID:
         return national_team_service.get_curve_payload(
-            db, group, days, force=force
-        )
-    if group == memory_compute_service.MEMORY_COMPUTE_GROUP_ID:
-        return memory_compute_service.get_curve_payload(
             db, group, days, force=force
         )
     return etf_share_service.get_curve_payload(db, group, days, force=force)

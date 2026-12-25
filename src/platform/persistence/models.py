@@ -1863,19 +1863,3 @@ class NationalTeamAlert(Base):
     notified = Column(Boolean, default=False)
     notify_error = Column(String(256), default="")
     created_at = Column(DateTime, server_default=func.now())
-
-
-class MemoryComputeSnapshot(Base):
-    """内存与算力日度快照：按日累积 GPU 租价与紧张度指数，以计算 7/30 日变化。"""
-
-    __tablename__ = "memory_compute_snapshots"
-    __table_args__ = (
-        UniqueConstraint("trade_date", "source", name="uq_memory_compute_date_source"),
-        Index("ix_memory_compute_source_date", "source", "trade_date"),
-    )
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    trade_date = Column(String(10), nullable=False)
-    source = Column(String(32), nullable=False)  # gpu / tightness
-    payload = Column(JSON, nullable=False)
-    fetched_at = Column(DateTime, server_default=func.now())
