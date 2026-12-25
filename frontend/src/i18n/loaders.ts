@@ -8,6 +8,7 @@ export const resourceLoaders = {
     settings: () => import('./locales/zh-CN/settings').then(m => m.settings),
     bizUi: () => import('./locales/zh-CN/biz-ui').then(m => m.bizUi),
     announcements: () => import('./locales/zh-CN/announcements').then(m => m.announcements),
+    mainlines: () => import('./locales/zh-CN/mainlines').then(m => m.mainlines),
   },
   'en-US': {
     common: () => import('./locales/en-US/common').then(m => m.common),
@@ -17,5 +18,6 @@ export const resourceLoaders = {
     settings: () => import('./locales/en-US/settings').then(m => m.settings),
     bizUi: () => import('./locales/en-US/biz-ui').then(m => m.bizUi),
     announcements: () => import('./locales/en-US/announcements').then(m => m.announcements),
+    mainlines: () => import('./locales/en-US/mainlines').then(m => m.mainlines),
   },
 } as const

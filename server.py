@@ -31,6 +31,7 @@ from src.platform.notifications.notifier import NotifierManager
 from src.modules.automation.agent_scheduler import AgentScheduler
 from src.modules.market.price_alert_scheduler import PriceAlertScheduler
 from src.modules.market.national_team_scheduler import NationalTeamScheduler
+from src.modules.market.mainline_service import MainlineScheduler
 from src.modules.paper_trading.paper_trading_scheduler import PaperTradingScheduler
 from src.modules.research.context_scheduler import ContextMaintenanceScheduler
 from src.modules.research.announcements.scheduler import AnnouncementScheduler
@@ -58,6 +59,7 @@ national_team_scheduler: NationalTeamScheduler | None = None
 paper_trading_scheduler: PaperTradingScheduler | None = None
 context_maintenance_scheduler: ContextMaintenanceScheduler | None = None
 announcement_scheduler: AnnouncementScheduler | None = None
+mainline_scheduler: MainlineScheduler | None = None
 
 
 def apply_proxy_env(proxy: str | None) -> None:
@@ -1501,7 +1503,7 @@ async def lifespan(app):
         logger.warning(f"交易日历预热调度失败: {e}")
 
     global scheduler, price_alert_scheduler, paper_trading_scheduler, context_maintenance_scheduler
-    global announcement_scheduler, national_team_scheduler
+    global announcement_scheduler, national_team_scheduler, mainline_scheduler
     scheduler = build_scheduler()
     scheduler.start()
     logger.info("Agent 调度器已启动")
@@ -1560,6 +1562,16 @@ async def lifespan(app):
         logger.info("公告调度器已启动")
     except Exception as e:
         logger.error(f"公告调度器启动失败: {e}")
+    try:
+        settings = Settings()
+        mainline_scheduler = MainlineScheduler(
+            timezone=settings.app_timezone,
+            hour=15,
+            minute=25,
+        )
+        mainline_scheduler.start()
+    except Exception as e:
+        logger.error(f"主线日历调度器启动失败: {e}")
     # MCP 调用日志保留期清理:每日 04:00 清理超期审计记录
     try:
         register_mcp_log_cleanup(scheduler)
@@ -1588,6 +1600,9 @@ async def lifespan(app):
         if announcement_scheduler:
             announcement_scheduler.shutdown()
             logger.info("公告调度器已关闭")
+        if mainline_scheduler:
+            mainline_scheduler.shutdown()
+            logger.info("主线日历调度器已关闭")
 
 
 # 模块级 app 实例，供 uvicorn reload 使用

@@ -1863,3 +1863,21 @@ class NationalTeamAlert(Base):
     notified = Column(Boolean, default=False)
     notify_error = Column(String(256), default="")
     created_at = Column(DateTime, server_default=func.now())
+
+
+class MarketMainlineDay(Base):
+    """每日主线判定结果：东财概念板块（原名）按涨幅/持续性/量能打分后选出。"""
+
+    __tablename__ = "market_mainline_days"
+    __table_args__ = (
+        Index("ix_market_mainline_days_trade_date", "trade_date", unique=True),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    trade_date = Column(String(10), nullable=False)
+    has_mainline = Column(Boolean, nullable=False, default=False)
+    board_count = Column(Integer, nullable=False, default=0)
+    items = Column(JSON, default=list)
+    candidates = Column(JSON, default=list)
+    generated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+

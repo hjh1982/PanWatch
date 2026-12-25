@@ -8,6 +8,7 @@ export const navigation = {
     paperTrading: '模拟盘',
     assistant: '助手',
     alerts: '提醒',
+    mainlines: '主线日历',
     agents: 'Agent',
     evaluations: '验证中心',
     announcements: '公告',

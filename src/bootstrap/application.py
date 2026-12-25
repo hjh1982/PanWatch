@@ -31,6 +31,7 @@ from src.modules.market.api import (
     discovery,
     etf_shares,
     klines,
+    mainlines,
     market,
     news,
     price_alerts,
@@ -107,6 +108,12 @@ app.include_router(
     etf_shares.router,
     prefix="/api/etf-shares",
     tags=["etf-shares"],
+    dependencies=protected,
+)
+app.include_router(
+    mainlines.router,
+    prefix="/api/market-mainlines",
+    tags=["market-mainlines"],
     dependencies=protected,
 )
 app.include_router(

@@ -11,6 +11,7 @@ export const navigation = {
     paperTrading: 'Paper trading',
     assistant: 'Assistant',
     alerts: 'Alerts',
+    mainlines: 'Mainlines',
     agents: 'Agents',
     evaluations: 'Evaluation',
     announcements: 'Announcements',
