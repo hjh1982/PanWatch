@@ -28,6 +28,7 @@ from src.modules.market import (
     gold_reserves_service,
     hog_cycle_service,
     hydropower_service,
+    intraday_flow_service,
     margin_service,
     national_team_service,
     scfi_service,
@@ -132,6 +133,8 @@ def load_group_curve(
         return national_team_service.get_curve_payload(
             db, group, days, force=force
         )
+    if group == intraday_flow_service.INTRADAY_FLOW_GROUP_ID:
+        return intraday_flow_service.get_payload(force=force)
     return etf_share_service.get_curve_payload(db, group, days, force=force)
 
 

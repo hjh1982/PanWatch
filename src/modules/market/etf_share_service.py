@@ -184,6 +184,12 @@ GROUPS: tuple[GroupDef, ...] = (
         funds=NATIONAL_TEAM_FUNDS,
     ),
     GroupDef(
+        id="intradayFlow",
+        label="盘中放量",
+        category="market",
+        accent="#f59e0b",
+    ),
+    GroupDef(
         id="margin",
         label="融资融券",
         category="market",

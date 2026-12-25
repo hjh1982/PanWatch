@@ -32,6 +32,7 @@ import {
 import { useToast } from '@panwatch/base-ui/components/ui/toast'
 import { Switch } from '@panwatch/base-ui/components/ui/switch'
 import { marketColorWithAlpha, marketSignTextClass } from '@/lib/market-colors'
+import { IntradayFlowMonitor } from '@/components/IntradayFlowMonitor'
 
 interface FundMeta {
   code: string
@@ -603,6 +604,7 @@ const GROUP_LABEL_KEYS = {
   nonferrous: 'etfShares.groups.nonferrous',
   margin: 'etfShares.groups.margin',
   nationalTeam: 'etfShares.groups.nationalTeam',
+  intradayFlow: 'etfShares.groups.intradayFlow',
   coalPrice: 'etfShares.groups.coalPrice',
   coalLtc: 'etfShares.groups.coalLtc',
   coalMonthly: 'etfShares.groups.coalMonthly',
@@ -8967,6 +8969,7 @@ function EtfSharesPage() {
     total: number
   } | null>(null)
   const [usCompareRefreshSignal, setUsCompareRefreshSignal] = useState(0)
+  const [intradayFlowRefreshSignal, setIntradayFlowRefreshSignal] = useState(0)
   const refreshIntent = useRef(false)
 
   const groupLabel = useCallback(
@@ -9019,7 +9022,7 @@ function EtfSharesPage() {
     refreshIntent.current = false
 
     const planned = catalog?.groups.some((group) => group.id === groupId && !group.available)
-    if (planned || groupId === 'usCompare') {
+    if (planned || groupId === 'usCompare' || groupId === 'intradayFlow') {
       setLoading(false)
       setFilling(false)
       setCurve(null)
@@ -9111,7 +9114,10 @@ function EtfSharesPage() {
   const isSectorDividendYieldGroup = activeGroup?.id === 'sectorDividendYield'
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
-  const pageTitle = isNationalTeamGroup
+  const isIntradayFlowGroup = activeGroup?.id === 'intradayFlow'
+  const pageTitle = isIntradayFlowGroup
+    ? t('etfShares.intradayFlow.title')
+    : isNationalTeamGroup
     ? t('etfShares.nationalTeam.title')
     : isSz50Group
     ? t('etfShares.sz50.title')
@@ -9164,7 +9170,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.title')
                     : t('etfShares.title')
-  const pageBadge = isNationalTeamGroup
+  const pageBadge = isIntradayFlowGroup
+    ? t('etfShares.intradayFlow.badge')
+    : isNationalTeamGroup
     ? t('etfShares.nationalTeam.badge')
     : isSz50Group
     ? t('etfShares.sz50.badge')
@@ -9217,7 +9225,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.badge')
                     : t('etfShares.badge')
-  const pageSubtitle = isNationalTeamGroup
+  const pageSubtitle = isIntradayFlowGroup
+    ? t('etfShares.intradayFlow.subtitle')
+    : isNationalTeamGroup
     ? t('etfShares.nationalTeam.subtitle')
     : isSz50Group
     ? t('etfShares.sz50.subtitle')
@@ -9278,7 +9288,9 @@ function EtfSharesPage() {
   const chartTitle = t('etfShares.chart.title')
   const chartEmpty = t('etfShares.chart.empty')
   const chartYUnit = t('etfShares.chart.yUnit')
-  const loadingText = isNationalTeamGroup
+  const loadingText = isIntradayFlowGroup
+    ? t('etfShares.intradayFlow.loading')
+    : isNationalTeamGroup
     ? t('etfShares.nationalTeam.loading')
     : isCoalLtcGroup
     ? t('etfShares.coalLtc.loading')
@@ -9321,7 +9333,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.loading')
                     : t('etfShares.loading')
-  const noDataText = isNationalTeamGroup
+  const noDataText = isIntradayFlowGroup
+    ? t('etfShares.intradayFlow.noData')
+    : isNationalTeamGroup
     ? t('etfShares.nationalTeam.noData')
     : isCoalLtcGroup
     ? t('etfShares.coalLtc.noData')
@@ -9468,6 +9482,12 @@ function EtfSharesPage() {
           } else {
             await etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true)
           }
+        } else if (group.id === 'intradayFlow') {
+          if (groupId === 'intradayFlow') {
+            setIntradayFlowRefreshSignal((current) => current + 1)
+          } else {
+            await etfSharesApi.refresh(group.id, days, false)
+          }
         } else {
           await etfSharesApi.refresh(
             group.id,
@@ -9494,7 +9514,7 @@ function EtfSharesPage() {
     } else {
       toast(t('etfShares.refreshAllDone', { count: targets.length }), 'success')
     }
-    if (groupId !== 'usCompare') {
+    if (groupId !== 'usCompare' && groupId !== 'intradayFlow') {
       refreshIntent.current = false
       setReloadToken((current) => current + 1)
     }
@@ -9602,7 +9622,7 @@ function EtfSharesPage() {
                   <p className="mt-1 text-[12px] text-muted-foreground md:text-[13px]">
                     {pageSubtitle}
                   </p>
-                  {!isUsCompareGroup && (
+                  {!isUsCompareGroup && !isIntradayFlowGroup && (
                     <p className="mt-0.5 text-[11px] text-muted-foreground/80">
                       {updatedLine}
                       {updatedCount}
@@ -9615,6 +9635,7 @@ function EtfSharesPage() {
           {activeGroup?.available !== false && (
             <div className="flex items-center gap-2">
               {!isUsCompareGroup &&
+                !isIntradayFlowGroup &&
                 !isCoalGroup &&
                 !isCoalLtcGroup &&
                 !isCoalMonthlyGroup &&
@@ -9649,7 +9670,7 @@ function EtfSharesPage() {
                   </SelectContent>
                 </Select>
               )}
-              {!isUsCompareGroup && (
+              {!isUsCompareGroup && !isIntradayFlowGroup && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -9740,6 +9761,8 @@ function EtfSharesPage() {
 
           {activeGroup && !activeGroup.available ? (
             <PlannedGroup group={activeGroup} label={groupLabel(activeGroup)} />
+          ) : isIntradayFlowGroup ? (
+            <IntradayFlowMonitor refreshSignal={intradayFlowRefreshSignal} />
           ) : isUsCompareGroup ? (
             <UsCompareDashboard refreshSignal={usCompareRefreshSignal} />
           ) : loading ? (

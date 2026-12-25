@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from src.modules.market import (
     coal_price_service,
     dividend_watch_service,
+    intraday_flow_service,
     national_team_service,
     us_compare_service,
 )
@@ -111,6 +112,19 @@ async def national_team_config(
 @router.post("/national-team/test-notify")
 async def national_team_test_notify(db: Session = Depends(get_db)):
     return await national_team_service.send_test_notification(db)
+
+
+@router.get("/intraday-flow")
+async def etf_share_intraday_flow(
+    date: str | None = Query(default=None),
+    refresh: bool = Query(default=False),
+):
+    try:
+        return await asyncio.to_thread(
+            lambda: intraday_flow_service.get_payload(date, force=refresh)
+        )
+    except ValueError as exc:
+        raise api_error(400, "intraday_flow_date_invalid", str(exc)) from exc
 
 
 @router.get("/us-compare")

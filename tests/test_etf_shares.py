@@ -298,6 +298,7 @@ def test_目录返回完整页签结构():
         "dividend",
         "nonferrous",
         "nationalTeam",
+        "intradayFlow",
         "margin",
         "usCompare",
         "coalPrice",
@@ -309,6 +310,7 @@ def test_目录返回完整页签结构():
         "autoSales",
         "usM2Gold",
         "dividendYield",
+        "sectorDividendYield",
         "dividendWatch",
         "aluminum",
         "aluminumInventory",
@@ -373,6 +375,9 @@ def test_目录返回完整页签结构():
     assert groups["nationalTeam"]["available"] is True
     assert groups["nationalTeam"]["category"] == "market"
     assert len(groups["nationalTeam"]["funds"]) == 11
+    assert groups["intradayFlow"]["available"] is True
+    assert groups["intradayFlow"]["category"] == "market"
+    assert groups["intradayFlow"]["funds"] == []
     assert groups["usCompare"]["available"] is True
     assert groups["usCompare"]["category"] == "broad"
     assert groups["usCompare"]["funds"] == []
@@ -438,6 +443,7 @@ def test_目录接口可由前端直接调用():
         "dividend",
         "nonferrous",
         "nationalTeam",
+        "intradayFlow",
         "margin",
         "usCompare",
         "coalPrice",
@@ -449,6 +455,7 @@ def test_目录接口可由前端直接调用():
         "autoSales",
         "usM2Gold",
         "dividendYield",
+        "sectorDividendYield",
         "dividendWatch",
         "aluminum",
         "aluminumInventory",
