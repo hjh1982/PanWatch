@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { dashboardApi, discoveryApi, fetchAPI, homeApi, portfolioApi } from '@panwatch/api'
@@ -12,9 +12,7 @@ vi.mock('@panwatch/api', () => ({
     watchlist: vi.fn(), portfolioSummary: vi.fn(), marketStatus: vi.fn(), brief: vi.fn(),
   },
   portfolioApi: { diagnostics: vi.fn(), benchmark: vi.fn() },
-  discoveryApi: {
-    marketMap: vi.fn(), marketMapSector: vi.fn(), etfIndexRank: vi.fn(),
-  },
+  discoveryApi: { anomalyBoards: vi.fn(), etfIndexRank: vi.fn() },
   homeApi: { alertHitsToday: vi.fn(), todos: vi.fn() },
   fetchAPI: vi.fn(),
 }))
@@ -22,19 +20,39 @@ vi.mock('@/components/DiscoveryPanel', () => ({ default: () => null }))
 vi.mock('@panwatch/biz-ui/components/onboarding', () => ({ Onboarding: () => null }))
 
 const snapshot = {
-  items: [
+  groups: [
     {
-      symbol: '601939', market: 'CN', name: '建设银行', price: 11.91, change_pct: 2.14,
-      change_amount: 0.25, total_market_value: 3115660543177, industry: '银行Ⅱ',
-      amount: 5_000_000_000,
+      code: 'BK1127', name: 'AI芯片', change_pct: 4.2, speed: 1.5, amount: 12e9,
+      float_market_value: 300e9, total_market_value: 320e9, main_inflow: 1.5e9, main_ratio: 12.5,
+      up: 60, down: 8, lead_stock: '寒武纪-U', lead_pct: 12.34, score: 78.5,
+      parts: { pct: 0.1575, speed: 0.1, main: 0.125, breadth: 0.02 }, stock_total: 120,
+      stocks: [
+        {
+          symbol: '688256', market: 'CN', name: '寒武纪-U', price: 588.0, change_pct: 12.34,
+          change_amount: 64.6, amount: 3.2e9, turnover_rate: 2.8,
+          total_market_value: 250e9, float_market_value: 240e9, main_inflow: 5e8,
+        },
+      ],
     },
     {
-      symbol: '600519', market: 'CN', name: '贵州茅台', price: 1453, change_pct: 0.07,
-      change_amount: 1.0, total_market_value: 1816369000000, industry: '白酒Ⅱ',
-      amount: 2_000_000_000,
+      code: 'BK0010', name: '白酒Ⅱ', change_pct: -1.8, speed: -0.4, amount: 5e9,
+      float_market_value: 200e9, total_market_value: 210e9, main_inflow: -3e8, main_ratio: 6,
+      up: 4, down: 30, lead_stock: '贵州茅台', lead_pct: 0.2, score: 41.2,
+      parts: { pct: 0.0675, speed: 0.0267, main: 0.06, breadth: 0.0687 }, stock_total: 20,
+      stocks: [
+        {
+          symbol: '600519', market: 'CN', name: '贵州茅台', price: 1453, change_pct: -1.8,
+          change_amount: -26.6, amount: 2e9, turnover_rate: 0.3,
+          total_market_value: 1800e9, float_market_value: 1750e9, main_inflow: -1e8,
+        },
+      ],
     },
   ],
-  stats: { total: 5304, up: 726, flat: 73, down: 4505, amount: 1_593_981_035_794.96, market_value: 8_000_000_000_000, as_of: 1793950482 },
+  stats: {
+    direction: 'all', limit: 16, as_of: 1798186311, min_amount: 3e8, stocks_per_board: 60,
+    total_boards: 576, theme_boards: 438, eligible: 312, matched: 180, selected: 2,
+    up_boards: 200, down_boards: 112,
+  },
 }
 
 const indexRank = {
@@ -69,8 +87,7 @@ beforeEach(() => {
     for (const method of Object.values(api)) vi.mocked(method).mockReturnValue(new Promise(() => {}))
   }
   vi.mocked(fetchAPI).mockReturnValue(new Promise(() => {}))
-  vi.mocked(discoveryApi.marketMap).mockResolvedValue(snapshot)
-  vi.mocked(discoveryApi.marketMapSector).mockResolvedValue({ items: [], count: 0 })
+  vi.mocked(discoveryApi.anomalyBoards).mockResolvedValue(snapshot)
   vi.mocked(discoveryApi.etfIndexRank).mockResolvedValue(indexRank)
 })
 
@@ -82,16 +99,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('renders the market cloud map and ETF index ranks as homepage sections', async () => {
+it('renders the anomaly board map and ETF index ranks as homepage sections', async () => {
   render(
     <MarketColorProvider>
       <MemoryRouter><DashboardPage /></MemoryRouter>
     </MarketColorProvider>,
   )
 
-  expect(await screen.findByText('建设银行')).toBeTruthy()
+  expect(await screen.findByText('AI芯片')).toBeTruthy()
+  expect(screen.getByText('寒武纪-U')).toBeTruthy()
+  expect(screen.getByText('白酒Ⅱ')).toBeTruthy()
   expect(screen.getByText('贵州茅台')).toBeTruthy()
-  expect(discoveryApi.marketMap).toHaveBeenCalledWith({ market: 'CN', limit: 400 })
+  expect(screen.getByRole('heading', { name: '异动板块' })).toBeTruthy()
+  expect(discoveryApi.anomalyBoards).toHaveBeenCalledWith({ direction: 'all', limit: 16 })
 
   expect(await screen.findByText('半导体材料设备指数')).toBeTruthy()
   expect(screen.getByText('中证银行指数')).toBeTruthy()
@@ -105,23 +125,24 @@ it('renders the market cloud map and ETF index ranks as homepage sections', asyn
   expect(link.getAttribute('rel')).toBe('noopener noreferrer')
 })
 
-it('shows each sector share of the market under both size modes', async () => {
+it('switches size mode and anomaly direction from the map header', async () => {
   render(
     <MarketColorProvider>
       <MemoryRouter><DashboardPage /></MemoryRouter>
     </MarketColorProvider>,
   )
 
-  expect(await screen.findByText('建设银行')).toBeTruthy()
-  const capButton = screen.getByRole('button', { name: '总市值' })
+  expect(await screen.findByText('AI芯片')).toBeTruthy()
+  const capButton = screen.getByRole('button', { name: '流通市值' })
   const amountButton = screen.getByRole('button', { name: '成交额' })
   expect(capButton.getAttribute('aria-pressed')).toBe('true')
-  // 每个板块标题栏后面显示该板块占全市场的比例（当前口径）。
-  expect(screen.getByText('38.9%')).toBeTruthy()
-  expect(screen.getByText('22.7%')).toBeTruthy()
   fireEvent.click(amountButton)
   expect(amountButton.getAttribute('aria-pressed')).toBe('true')
   expect(capButton.getAttribute('aria-pressed')).toBe('false')
-  expect(screen.getByText('0.3%')).toBeTruthy()
-  expect(screen.getByText('0.1%')).toBeTruthy()
+
+  const directionGroup = screen.getByRole('group', { name: '异动方向' })
+  fireEvent.click(within(directionGroup).getByRole('button', { name: '拉升' }))
+  await waitFor(() =>
+    expect(discoveryApi.anomalyBoards).toHaveBeenLastCalledWith({ direction: 'up', limit: 16 }),
+  )
 })

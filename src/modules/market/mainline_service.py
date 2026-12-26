@@ -171,6 +171,11 @@ def _is_noise_board(name: str) -> bool:
     return bool(_YEAR_REPORT_PATTERN.match(name))
 
 
+def is_noise_board(name: str) -> bool:
+    """概念板块是否属于统计/风格/资金类非题材噪声（异动板块云图复用同一口径）。"""
+    return _is_noise_board(name)
+
+
 def _clean_boards(rows: list[dict]) -> list[dict]:
     seen: set[str] = set()
     out: list[dict] = []

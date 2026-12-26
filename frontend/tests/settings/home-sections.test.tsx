@@ -40,7 +40,7 @@ it('hides a homepage section and can restore all sections', async () => {
 it('allows hiding every section and shows the empty counter', async () => {
   render(<Harness />)
 
-  for (const id of ['组合速览', '指数走势', '大宗商品与宏观', '高股息三巨头', '大盘云图', '跟踪指数涨跌榜', '盘前/盘后简报']) {
+  for (const id of ['组合速览', '指数走势', '大宗商品与宏观', '高股息三巨头', '异动板块', '跟踪指数涨跌榜', '盘前/盘后简报']) {
     await userEvent.click(screen.getByRole('switch', { name: id }))
   }
 
@@ -57,6 +57,6 @@ it('shows newly merged sections for storage saved before the merge', async () =>
     expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || '[]'))
       .toEqual(['portfolio', 'marketMap', 'etfIndexRank', 'brief'])
   })
-  expect(screen.getByRole('switch', { name: '大盘云图' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: '异动板块' }).getAttribute('aria-checked')).toBe('true')
   expect(screen.getByRole('switch', { name: '跟踪指数涨跌榜' }).getAttribute('aria-checked')).toBe('true')
 })

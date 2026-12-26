@@ -4,7 +4,6 @@ import ReactMarkdown from 'react-markdown'
 import { ShieldAlert, Newspaper, SlidersHorizontal } from 'lucide-react'
 import {
   dashboardApi,
-  discoveryApi,
   portfolioApi,
   type DashboardMarketIndex,
   type DashboardCommodity,
@@ -14,13 +13,12 @@ import {
   type PortfolioDiagnostics,
   type PortfolioBenchmark,
   type DashboardBrief,
-  type MarketMapSnapshot,
 } from '@panwatch/api'
 import { Switch } from '@panwatch/base-ui/components/ui/switch'
 import { useTranslation } from 'react-i18next'
 import Sparkline from '@/components/Sparkline'
 import EtfIndexRank from '@/components/EtfIndexRank'
-import MarketCloudMap from '@/components/MarketCloudMap'
+import AnomalyBoardMap from '@/components/AnomalyBoardMap'
 import { formatNumber } from '@/i18n/format'
 import { marketSignTextClass } from '@/lib/market-colors'
 import type { DashboardSectionId } from '@/lib/dashboard-sections'
@@ -202,9 +200,6 @@ export default function DashboardPage() {
   const benchLoadId = useRef(0)
   const [indices, setIndices] = useState<DashboardMarketIndex[]>([])
   const [commodities, setCommodities] = useState<DashboardCommodity[]>([])
-  const [marketMap, setMarketMap] = useState<MarketMapSnapshot | null>(null)
-  const [marketMapLoading, setMarketMapLoading] = useState(true)
-  const [marketMapError, setMarketMapError] = useState(false)
   const [defensiveTop, setDefensiveTop] = useState<DashboardDefensiveTop | null>(null)
   const [defensiveTopError, setDefensiveTopError] = useState(false)
   const [autoRefresh, setAutoRefresh] = useLocalStorage('panwatch_dashboard_autoRefresh', true)
@@ -246,15 +241,6 @@ export default function DashboardPage() {
 
     void publish(dashboardApi.indices(), setIndices)
     void publish(dashboardApi.commodities(), setCommodities)
-    setMarketMapLoading(true)
-    void discoveryApi.marketMap({ market: 'CN', limit: 400 })
-      .then((value) => {
-        if (!current()) return
-        setMarketMap(value)
-        setMarketMapError(false)
-      })
-      .catch(() => { if (current()) setMarketMapError(true) })
-      .finally(() => { if (current()) setMarketMapLoading(false) })
     void dashboardApi.defensiveTop()
       .then((value) => {
         if (!current()) return
@@ -484,12 +470,9 @@ export default function DashboardPage() {
         />
       )}
 
-      {/* 大盘云图 + 跟踪指数涨跌榜 */}
+      {/* 异动板块云图 + 跟踪指数涨跌榜 */}
       {showsSection('marketMap') && (
-        <MarketCloudMap
-          data={marketMap}
-          loading={marketMapLoading}
-          error={marketMapError}
+        <AnomalyBoardMap
           onSelectStock={(symbol, market, name) => openStock(symbol, market, name)}
           heightClassName="h-[520px] w-full"
         />
