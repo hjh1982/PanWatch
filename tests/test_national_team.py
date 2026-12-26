@@ -6,15 +6,12 @@ import asyncio
 from datetime import datetime, timezone
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.modules.market import national_team_service as service
-from src.modules.market.api import etf_shares as etf_shares_api
-from src.platform.persistence.database import Base, get_db
+from src.platform.persistence.database import Base
 from src.platform.persistence.models import (
     EtfNavSnapshot,
     EtfShareSnapshot,
@@ -281,38 +278,3 @@ def test_盘中扫描去重与推送(db, monkeypatch):
     # 冷却期内同只 ETF 不再重复推送
     again = asyncio.run(service.scan_intraday_once(now=now))
     assert again["triggered"] == 0
-
-
-def test_国家队接口_配置与实时行情(db, monkeypatch):
-    app = FastAPI()
-    app.include_router(etf_shares_api.router, prefix="/api/etf-shares")
-    app.dependency_overrides[get_db] = lambda: db
-    client = TestClient(app)
-
-    response = client.put(
-        "/api/etf-shares/national-team/config",
-        json={"volume_ratio_threshold": 4.0},
-    )
-    assert response.status_code == 200
-    assert response.json()["volume_ratio_threshold"] == 4.0
-
-    bad = client.put(
-        "/api/etf-shares/national-team/config",
-        json={"daily_net_buy_threshold_yi": 99999},
-    )
-    assert bad.status_code == 400
-
-    monkeypatch.setattr(service, "fetch_etf_quotes", lambda codes: {})
-    live = client.get("/api/etf-shares/national-team/live")
-    assert live.status_code == 200
-    body = live.json()
-    assert body["config"]["volume_ratio_threshold"] == 4.0
-    assert len(body["funds"]) == 11
-
-    async def fake_test(session):
-        return {"success": False, "error": "没有可用的通知渠道", "channels": 0}
-
-    monkeypatch.setattr(service, "send_test_notification", fake_test)
-    test_res = client.post("/api/etf-shares/national-team/test-notify")
-    assert test_res.status_code == 200
-    assert test_res.json()["success"] is False

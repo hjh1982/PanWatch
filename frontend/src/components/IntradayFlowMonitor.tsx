@@ -1,26 +1,13 @@
 import {
-  useEffect,
   useMemo,
-  useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Loader2, RefreshCw } from 'lucide-react'
-import { fetchAPI } from '@panwatch/api/client'
-import { Badge } from '@panwatch/base-ui/components/ui/badge'
-import { Button } from '@panwatch/base-ui/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@panwatch/base-ui/components/ui/select'
 import { marketSignTextClass } from '@/lib/market-colors'
-import { formatTime } from '@/lib/utils'
 
-interface FlowIndex {
+export interface FlowIndex {
   code: string
   name: string
   prev_close: number
@@ -28,7 +15,7 @@ interface FlowIndex {
   last_change_pct: number
 }
 
-interface FlowSeriesPoint {
+export interface FlowSeriesPoint {
   time: string
   amount_yi: number
   baseline_yi: number
@@ -37,14 +24,14 @@ interface FlowSeriesPoint {
   qualified: boolean
 }
 
-interface FlowAttributionItem {
+export interface FlowAttributionItem {
   category: string
   label: string
   share: number
   amount_yi: number
 }
 
-interface FlowCluster {
+export interface FlowCluster {
   rank: number
   label: string
   start: string
@@ -59,7 +46,7 @@ interface FlowCluster {
   attribution: FlowAttributionItem[]
 }
 
-interface FlowSummary {
+export interface FlowSummary {
   pool_size: number
   pool_available: number
   cluster_count: number
@@ -72,7 +59,7 @@ interface FlowSummary {
   baseline_days: number
 }
 
-interface FlowPayload {
+export interface FlowPayload {
   group: string
   date: string
   dates: string[]
@@ -88,7 +75,7 @@ interface FlowPayload {
   missing_funds: string[]
 }
 
-const INDEX_COLORS: Record<string, string> = {
+export const INDEX_COLORS: Record<string, string> = {
   '000001': '#2563eb',
   '000300': '#7c3aed',
   '000905': '#0ea5e9',
@@ -98,7 +85,7 @@ const INDEX_COLORS: Record<string, string> = {
   '932000': '#64748b',
 }
 
-const CATEGORY_COLORS: Record<string, string> = {
+export const CATEGORY_COLORS: Record<string, string> = {
   hs300: '#2563eb',
   a500: '#0ea5e9',
   cyb: '#db2777',
@@ -109,7 +96,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   sz50: '#f97316',
 }
 
-const INDEX_NAME_KEYS = {
+export const INDEX_NAME_KEYS = {
   '000001': 'etfShares.intradayFlow.indices.000001',
   '000300': 'etfShares.intradayFlow.indices.000300',
   '000905': 'etfShares.intradayFlow.indices.000905',
@@ -119,7 +106,7 @@ const INDEX_NAME_KEYS = {
   '932000': 'etfShares.intradayFlow.indices.932000',
 } as const
 
-const CATEGORY_NAME_KEYS = {
+export const CATEGORY_NAME_KEYS = {
   hs300: 'etfShares.intradayFlow.categories.hs300',
   a500: 'etfShares.intradayFlow.categories.a500',
   cyb: 'etfShares.intradayFlow.categories.cyb',
@@ -162,15 +149,15 @@ function formatPct(value: number): string {
   return `${sign}${value.toFixed(2)}%`
 }
 
-function colorForIndex(code: string): string {
+export function colorForIndex(code: string): string {
   return INDEX_COLORS[code] ?? '#64748b'
 }
 
-function colorForCategory(category: string): string {
+export function colorForCategory(category: string): string {
   return CATEGORY_COLORS[category] ?? '#64748b'
 }
 
-function IndexLineChart({ indices, times }: { indices: FlowIndex[]; times: string[] }) {
+export function IndexLineChart({ indices, times }: { indices: FlowIndex[]; times: string[] }) {
   const { t } = useTranslation('configuration')
   const [hiddenCodes, setHiddenCodes] = useState<string[]>([])
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
@@ -551,14 +538,16 @@ function IndexLineChart({ indices, times }: { indices: FlowIndex[]; times: strin
   )
 }
 
-function VolumeBarsChart({
+export function VolumeBarsChart({
   series,
   clusters,
   activeClusterRank,
+  onSelectCluster,
 }: {
   series: FlowSeriesPoint[]
   clusters: FlowCluster[]
   activeClusterRank: number | null
+  onSelectCluster?: (rank: number) => void
 }) {
   const { t } = useTranslation('configuration')
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
@@ -626,14 +615,31 @@ function VolumeBarsChart({
     return { start, end }
   }, [activeClusterRank, clusterByRank, times])
 
-  const handleMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!geometry || series.length === 0) return
+  const indexFromEvent = (event: {
+    currentTarget: SVGSVGElement
+    clientX: number
+  }) => {
+    if (!geometry || series.length === 0) return null
     const rect = event.currentTarget.getBoundingClientRect()
-    if (!rect.width) return
+    if (!rect.width) return null
     const x = ((event.clientX - rect.left) / rect.width) * width
     const innerW = width - pad.left - pad.right
     const ratio = Math.min(1, Math.max(0, (x - pad.left) / innerW))
-    setHoverIndex(Math.round(ratio * (series.length - 1)))
+    return Math.round(ratio * (series.length - 1))
+  }
+
+  const handleMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const index = indexFromEvent(event)
+    if (index !== null) setHoverIndex(index)
+  }
+
+  const handleClick = (event: ReactMouseEvent<SVGSVGElement>) => {
+    if (!onSelectCluster) return
+    const index = indexFromEvent(event)
+    if (index === null) return
+    const point = series[index]
+    const rank = point ? rankByTime.get(point.time) : undefined
+    if (rank) onSelectCluster(rank)
   }
 
   if (series.length === 0 || !geometry) {
@@ -675,11 +681,14 @@ function VolumeBarsChart({
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full touch-none select-none"
+        className={`h-auto w-full touch-none select-none ${
+          onSelectCluster ? 'cursor-pointer' : ''
+        }`}
         role="img"
         aria-label={t('etfShares.intradayFlow.chart.volumeTitle')}
         onPointerMove={handleMove}
         onPointerLeave={() => setHoverIndex(null)}
+        onClick={handleClick}
       >
         {geometry.ticks.map((tick) => (
           <g key={tick.value}>
@@ -877,7 +886,7 @@ function VolumeBarsChart({
   )
 }
 
-function AttributionPanel({
+export function AttributionPanel({
   clusters,
   attribution,
   summary,
@@ -1042,324 +1051,3 @@ function AttributionPanel({
     </div>
   )
 }
-
-export function IntradayFlowMonitor({ refreshSignal = 0 }: { refreshSignal?: number }) {
-  const { t } = useTranslation('configuration')
-  const [payload, setPayload] = useState<FlowPayload | null>(null)
-  const [requestedDate, setRequestedDate] = useState<string | null>(null)
-  const [reloadToken, setReloadToken] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [activeClusterRank, setActiveClusterRank] = useState<number | null>(null)
-  const forceNextRef = useRef(false)
-  const handledSignal = useRef(0)
-
-  useEffect(() => {
-    if (refreshSignal <= handledSignal.current) return
-    handledSignal.current = refreshSignal
-    forceNextRef.current = true
-    setReloadToken((current) => current + 1)
-  }, [refreshSignal])
-
-  useEffect(() => {
-    let cancelled = false
-    const force = forceNextRef.current
-    forceNextRef.current = false
-    setLoading(true)
-    const params = new URLSearchParams()
-    if (requestedDate) params.set('date', requestedDate)
-    if (force) params.set('refresh', '1')
-    const query = params.toString()
-    fetchAPI<FlowPayload>(`/etf-shares/intraday-flow${query ? `?${query}` : ''}`, {
-      timeoutMs: 90_000,
-    })
-      .then((data) => {
-        if (cancelled) return
-        setPayload(data)
-        setError(null)
-        setLoading(false)
-        setActiveClusterRank(null)
-        if (requestedDate && !data.dates.includes(requestedDate)) {
-          setRequestedDate(data.date)
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setLoading(false)
-        setError(
-          err instanceof Error && err.message
-            ? err.message
-            : t('etfShares.intradayFlow.noData'),
-        )
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [requestedDate, reloadToken, t])
-
-  const live = Boolean(payload?.is_live)
-  const payloadDate = payload?.date ?? ''
-  useEffect(() => {
-    if (!live) return
-    if (requestedDate && requestedDate !== payloadDate) return
-    const timer = window.setInterval(() => {
-      setReloadToken((current) => current + 1)
-    }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [live, payloadDate, requestedDate])
-
-  const handleRefresh = () => {
-    forceNextRef.current = true
-    setReloadToken((current) => current + 1)
-  }
-
-  const indexName = (code: string, fallback: string) => {
-    const key = INDEX_NAME_KEYS[code as keyof typeof INDEX_NAME_KEYS]
-    return key ? t(key) : fallback
-  }
-
-  if (!payload && loading) {
-    return (
-      <section className="card flex h-[320px] items-center justify-center gap-2 text-[13px] text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t('etfShares.intradayFlow.loading')}
-      </section>
-    )
-  }
-
-  if (!payload) {
-    return (
-      <section className="card flex h-[320px] flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="text-[13px] text-muted-foreground">
-          {error ?? t('etfShares.intradayFlow.noData')}
-        </p>
-        <Button variant="outline" size="sm" onClick={handleRefresh}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          {t('etfShares.intradayFlow.refresh')}
-        </Button>
-      </section>
-    )
-  }
-
-  const summary = payload.summary
-  const displayIndices = payload.indices.map((item) => ({
-    ...item,
-    name: indexName(item.code, item.name),
-  }))
-  const updatedTime = formatTime(payload.updated_at)
-  const clusterCountText =
-    summary.total_clusters > summary.cluster_count
-      ? `${summary.cluster_count} / ${summary.total_clusters}`
-      : String(summary.cluster_count)
-  const summaryCards = [
-    {
-      label: t('etfShares.intradayFlow.summary.clusters'),
-      value: clusterCountText,
-      hint: `${summary.pool_available} / ${summary.pool_size}`,
-    },
-    {
-      label: t('etfShares.intradayFlow.summary.clusterTotal'),
-      value: t('etfShares.intradayFlow.amountYi', {
-        value: summary.cluster_total_yi.toFixed(1),
-      }),
-    },
-    {
-      label: t('etfShares.intradayFlow.summary.netExcess'),
-      value: t('etfShares.intradayFlow.amountYi', {
-        value: summary.net_excess_yi.toFixed(1),
-      }),
-    },
-    {
-      label: t('etfShares.intradayFlow.summary.clusterShare'),
-      value: `${summary.cluster_share_of_net_excess.toFixed(1)}%`,
-      hint: t('etfShares.intradayFlow.summary.baselineDays', {
-        days: summary.baseline_days,
-      }),
-    },
-  ]
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12px] font-medium text-muted-foreground">
-            {t('etfShares.intradayFlow.dateLabel')}
-          </span>
-          <Select
-            value={payload.date}
-            onValueChange={(value) => setRequestedDate(value)}
-            disabled={loading}
-          >
-            <SelectTrigger
-              className="h-8 w-[142px] text-[12px]"
-              aria-label={t('etfShares.intradayFlow.dateLabel')}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {payload.dates.map((day) => (
-                <SelectItem key={day} value={day}>
-                  {day}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="hidden text-[11px] text-muted-foreground sm:inline">
-            {t('etfShares.intradayFlow.dateHint')}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {payload.is_live && (
-            <Badge variant="secondary" className="text-[10px]">
-              {t('etfShares.intradayFlow.live')}
-            </Badge>
-          )}
-          <span className="text-[11px] text-muted-foreground">
-            {t('etfShares.intradayFlow.updatedAt', { time: updatedTime || '--' })}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={loading}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            {loading
-              ? t('etfShares.intradayFlow.refreshing')
-              : t('etfShares.intradayFlow.refresh')}
-          </Button>
-        </div>
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-border bg-accent/40 px-3 py-2 text-[12px] text-muted-foreground"
-        >
-          {error}
-        </div>
-      )}
-
-      {(payload.missing_indices.length > 0 || payload.missing_funds.length > 0) && (
-        <div className="space-y-0.5 px-1 text-[11px] text-muted-foreground">
-          {payload.missing_indices.map((item) => (
-            <p key={item.code}>
-              {t('etfShares.intradayFlow.missingIndex', {
-                name: indexName(item.code, item.name),
-              })}
-            </p>
-          ))}
-          {payload.missing_funds.length > 0 && (
-            <p>
-              {t('etfShares.intradayFlow.missingFunds', {
-                count: payload.missing_funds.length,
-                codes: payload.missing_funds.join(', '),
-              })}
-            </p>
-          )}
-        </div>
-      )}
-
-      <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-          {summaryCards.map((card) => (
-            <div key={card.label} className="card px-3 py-2.5">
-              <div className="text-[11px] text-muted-foreground">{card.label}</div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-[18px] font-bold tabular-nums">{card.value}</span>
-                {card.hint && (
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    {card.hint}
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <section className="card overflow-hidden">
-          <div className="border-b border-border/60 px-4 py-3">
-            <div className="text-[13px] font-semibold">
-              {t('etfShares.intradayFlow.chart.indexTitle')}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {t('etfShares.intradayFlow.chart.indexHint')}
-            </div>
-          </div>
-          <div className="px-1 pb-1 pt-2 md:px-2">
-            <IndexLineChart indices={displayIndices} times={payload.times} />
-          </div>
-        </section>
-
-        <section className="card overflow-hidden">
-          <div className="border-b border-border/60 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[13px] font-semibold">
-                {t('etfShares.intradayFlow.chart.volumeTitle')}
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                {t('etfShares.intradayFlow.chart.threshold', {
-                  ratio: summary.ratio_threshold,
-                  excess: summary.excess_threshold_yi,
-                })}
-              </div>
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {t('etfShares.intradayFlow.chart.volumeHint')}
-            </div>
-          </div>
-          <div className="px-1 pb-1 pt-2 md:px-2">
-            <VolumeBarsChart
-              series={payload.series}
-              clusters={payload.clusters}
-              activeClusterRank={activeClusterRank}
-            />
-          </div>
-        </section>
-
-        <section className="card overflow-hidden">
-          <div className="border-b border-border/60 px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[13px] font-semibold">
-                {t('etfShares.intradayFlow.chart.attributionTitle')}
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                {t('etfShares.intradayFlow.chart.threshold', {
-                  ratio: summary.ratio_threshold,
-                  excess: summary.excess_threshold_yi,
-                })}
-              </div>
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {t('etfShares.intradayFlow.chart.attributionHint')}
-            </div>
-          </div>
-          <AttributionPanel
-            clusters={payload.clusters}
-            attribution={payload.attribution}
-            summary={summary}
-            activeClusterRank={activeClusterRank}
-            onToggleCluster={(rank) =>
-              setActiveClusterRank((current) => (current === rank ? null : rank))
-            }
-          />
-        </section>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground/80">
-          <p className="max-w-4xl">
-            {t('etfShares.intradayFlow.caveat', {
-              ratio: summary.ratio_threshold,
-              excess: summary.excess_threshold_yi,
-            })}
-          </p>
-          <div className="flex flex-col items-end gap-0.5 text-[10px] text-muted-foreground/70">
-            <span>{t('etfShares.intradayFlow.sourcesTitle')}</span>
-            <span>{t('etfShares.intradayFlow.sourceValue')}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-export default IntradayFlowMonitor

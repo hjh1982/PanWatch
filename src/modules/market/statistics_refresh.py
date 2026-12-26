@@ -17,6 +17,7 @@ from src.modules.market import (
     aluminum_inventory_service,
     aluminum_service,
     auto_sales_service,
+    broad_etf_service,
     coal_ltc_service,
     coal_monthly_service,
     coal_pci_service,
@@ -28,9 +29,7 @@ from src.modules.market import (
     gold_reserves_service,
     hog_cycle_service,
     hydropower_service,
-    intraday_flow_service,
     margin_service,
-    national_team_service,
     scfi_service,
     sector_dividend_yield_service,
     three_gorges_service,
@@ -129,12 +128,13 @@ def load_group_curve(
             "ytd",
             force=force,
         )
-    if group == national_team_service.NATIONAL_TEAM_GROUP_ID:
-        return national_team_service.get_curve_payload(
-            db, group, days, force=force
+    if group == broad_etf_service.GROUP_ID:
+        return broad_etf_service.get_dashboard(
+            db,
+            days=days,
+            sections=("meta", "intraday", "post_close", "config"),
+            force=force,
         )
-    if group == intraday_flow_service.INTRADAY_FLOW_GROUP_ID:
-        return intraday_flow_service.get_payload(force=force)
     return etf_share_service.get_curve_payload(db, group, days, force=force)
 
 

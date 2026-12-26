@@ -83,6 +83,14 @@ NATIONAL_TEAM_FUNDS: tuple[FundDef, ...] = (
     FundDef("588080", "科创50ETF易方达"),
 )
 
+BROAD_ETF_FUNDS: tuple[FundDef, ...] = (
+    *NATIONAL_TEAM_FUNDS,
+    FundDef("563360", "中证A500ETF华泰柏瑞"),
+    FundDef("159338", "中证A500ETF国泰", venue="SZSE"),
+    FundDef("563300", "中证2000ETF华泰柏瑞"),
+    FundDef("159531", "中证2000ETF南方", venue="SZSE"),
+)
+
 GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="hs300",
@@ -177,17 +185,11 @@ GROUPS: tuple[GroupDef, ...] = (
         ),
     ),
     GroupDef(
-        id="nationalTeam",
-        label="国家队 ETF",
+        id="broadEtf",
+        label="国家队监测",
         category="market",
         accent="#d97706",
-        funds=NATIONAL_TEAM_FUNDS,
-    ),
-    GroupDef(
-        id="intradayFlow",
-        label="盘中放量",
-        category="market",
-        accent="#f59e0b",
+        funds=BROAD_ETF_FUNDS,
     ),
     GroupDef(
         id="margin",

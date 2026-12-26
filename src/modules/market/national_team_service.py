@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import distinct, func
+from sqlalchemy import distinct, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -41,6 +41,13 @@ from src.platform.scheduling.trading_calendar import is_trading_day, market_stat
 logger = logging.getLogger(__name__)
 
 NATIONAL_TEAM_GROUP_ID = "nationalTeam"
+_LEGACY_GROUP = etf_share_service.GroupDef(
+    id=NATIONAL_TEAM_GROUP_ID,
+    label="国家队 ETF",
+    category="market",
+    accent="#d97706",
+    funds=etf_share_service.NATIONAL_TEAM_FUNDS,
+)
 
 _CN_TZ = ZoneInfo("Asia/Shanghai")
 _PUBLISH_HOUR = 16
@@ -138,7 +145,7 @@ def _claim_attempt(key: str, *, force: bool) -> bool:
 
 
 def pool_funds() -> list[dict[str, Any]]:
-    group = etf_share_service._GROUP_BY_ID[NATIONAL_TEAM_GROUP_ID]
+    group = _LEGACY_GROUP
     out: list[dict[str, Any]] = []
     for fund in group.funds:
         category = FUND_CATEGORIES.get(fund.code, "other")
@@ -275,13 +282,12 @@ def _sync_sse_day(db: Session, trade_date: str, *, force: bool) -> bool:
     return etf_share_service._write_sse_day(db, trade_date, result, force=True)
 
 
-def _backfill_worker(days: tuple[str, ...], sse_count: int) -> None:
+def _backfill_worker(
+    days: tuple[str, ...], sse_count: int, codes: tuple[str, ...]
+) -> None:
     global _backfill_running, _backfill_blocked_until
     db = SessionLocal()
     failures = 0
-    codes = [
-        fund["code"] for fund in pool_funds() if fund["venue"] != "SZSE"
-    ]
     try:
         for trade_date in days:
             have = (
@@ -314,7 +320,9 @@ def _backfill_worker(days: tuple[str, ...], sse_count: int) -> None:
                 _backfill_blocked_until = time.monotonic() + _BACKFILL_RETRY_S
 
 
-def _start_backfill(days: list[str], sse_count: int) -> None:
+def _start_backfill(
+    days: list[str], sse_count: int, codes: tuple[str, ...]
+) -> None:
     global _backfill_running
     if not days:
         return
@@ -324,7 +332,7 @@ def _start_backfill(days: list[str], sse_count: int) -> None:
         _backfill_running = True
     thread = threading.Thread(
         target=_backfill_worker,
-        args=(tuple(sorted(days, reverse=True)), sse_count),
+        args=(tuple(sorted(days, reverse=True)), sse_count, codes),
         name="national-team-share-backfill",
         daemon=True,
     )
@@ -332,19 +340,25 @@ def _start_backfill(days: list[str], sse_count: int) -> None:
 
 
 def sync_shares(
-    db: Session, targets: list[str], *, force: bool = False
+    db: Session,
+    targets: list[str],
+    *,
+    force: bool = False,
+    pool: list[dict[str, Any]] | None = None,
+    group: etf_share_service.GroupDef | None = None,
 ) -> None:
     """确保监控池全部 ETF 在目标交易日都有份额快照。"""
     if not targets:
         return
     today = etf_share_service.today_cn().isoformat()
     now = _now_cn()
-    group = etf_share_service._GROUP_BY_ID[NATIONAL_TEAM_GROUP_ID]
+    selected_pool = pool if pool is not None else pool_funds()
+    selected_group = group or _LEGACY_GROUP
     sse_codes = tuple(
-        fund["code"] for fund in pool_funds() if fund["venue"] != "SZSE"
+        fund["code"] for fund in selected_pool if fund["venue"] != "SZSE"
     )
     szse_codes = tuple(
-        fund["code"] for fund in pool_funds() if fund["venue"] == "SZSE"
+        fund["code"] for fund in selected_pool if fund["venue"] == "SZSE"
     )
     start, end = targets[0], targets[-1]
 
@@ -369,7 +383,7 @@ def sync_shares(
         for day in reversed(inline):
             _sync_sse_day(db, day, force=False)
         older = sse_missing[:-_INLINE_SYNC_DAYS]
-        _start_backfill(older, len(sse_codes))
+        _start_backfill(older, len(sse_codes), sse_codes)
 
     # 深交所：一次返回区间内全部交易日的报表
     szse_counts = _share_counts(db, szse_codes, start, end)
@@ -392,7 +406,7 @@ def sync_shares(
             continue
         rows = etf_share_service.fetch_szse_range(chunk_start, chunk_end)
         if rows:
-            etf_share_service._write_szse_rows(db, group, rows)
+            etf_share_service._write_szse_rows(db, selected_group, rows)
 
 
 # ── 净值同步 ──────────────────────────────────────────────────────────
@@ -441,13 +455,19 @@ def fetch_fund_nav(code: str, page_index: int = 1) -> list[tuple[str, float]]:
     return rows
 
 
-def sync_nav(db: Session, targets: list[str], *, force: bool = False) -> None:
+def sync_nav(
+    db: Session,
+    targets: list[str],
+    *,
+    force: bool = False,
+    pool: list[dict[str, Any]] | None = None,
+) -> None:
     """补齐目标窗口内各 ETF 的单位净值（东财单页 20 条，按已有天数逐页推进）。"""
     if not targets:
         return
     today = etf_share_service.today_cn().isoformat()
     now = _now_cn()
-    codes = _pool_codes()
+    codes = tuple(fund["code"] for fund in pool) if pool is not None else _pool_codes()
     start, end = targets[0], targets[-1]
     due = [
         day
@@ -473,7 +493,11 @@ def sync_nav(db: Session, targets: list[str], *, force: bool = False) -> None:
         if not missing and not force:
             continue
         page_index = min(
-            max(1, len(code_days) // _NAV_PAGE_SIZE + 1), _NAV_MAX_PAGES
+            max(
+                1,
+                (len(code_days) + _NAV_PAGE_SIZE - 1) // _NAV_PAGE_SIZE + 1,
+            ),
+            _NAV_MAX_PAGES,
         )
         if not _claim_attempt(f"nav:{code}:{page_index}", force=force):
             continue
@@ -1091,10 +1115,20 @@ def _format_intraday_message(
     return f"{name}({quote['code']}) " + " · ".join(pieces)
 
 
-def _recent_alerts(db: Session, limit: int = 30) -> list[dict[str, Any]]:
+def _recent_alerts(
+    db: Session, limit: int = 30, *, codes: Iterable[str] | None = None
+) -> list[dict[str, Any]]:
+    query = db.query(NationalTeamAlert)
+    if codes is not None:
+        code_list = list(codes)
+        query = query.filter(
+            or_(
+                NationalTeamAlert.code.in_(code_list),
+                NationalTeamAlert.code == "POOL",
+            )
+        )
     rows = (
-        db.query(NationalTeamAlert)
-        .order_by(NationalTeamAlert.triggered_at.desc(), NationalTeamAlert.id.desc())
+        query.order_by(NationalTeamAlert.triggered_at.desc(), NationalTeamAlert.id.desc())
         .limit(limit)
         .all()
     )
@@ -1217,7 +1251,7 @@ def live_payload(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
         "market_status": market_status("CN", now_cn),
         "is_trading_day": is_trading_day("CN", now_cn.date()),
         "funds": funds,
-        "alerts": _recent_alerts(db),
+        "alerts": _recent_alerts(db, codes=codes),
         "config": config,
     }
 

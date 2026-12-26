@@ -30,9 +30,8 @@ import {
   SelectValue,
 } from '@panwatch/base-ui/components/ui/select'
 import { useToast } from '@panwatch/base-ui/components/ui/toast'
-import { Switch } from '@panwatch/base-ui/components/ui/switch'
 import { marketColorWithAlpha, marketSignTextClass } from '@/lib/market-colors'
-import { IntradayFlowMonitor } from '@/components/IntradayFlowMonitor'
+import { BroadEtfMonitor } from '@/features/broad-etf/BroadEtfMonitor'
 
 interface FundMeta {
   code: string
@@ -189,88 +188,10 @@ interface MetricsPayload {
   sources?: MetricSource[]
 }
 
-interface NationalTeamFund {
-  code: string
-  name: string
-  category: string
-  category_label: string
-  latest: number | null
-  latest_date: string | null
-  delta: number | null
-  delta_pct: number | null
-  nav: number | null
-  scale_yi: number | null
-  net_buy_yi: number | null
-  net_buy_5d_yi: number | null
-  net_buy_20d_yi: number | null
-}
-
-interface NationalTeamPayload extends MetricsPayload {
-  funds: NationalTeamFund[]
-  categories: Array<{ id: string; label: string }>
-}
-
-interface NationalTeamLiveFund {
-  code: string
-  name: string
-  category: string
-  category_label: string
-  price: number | null
-  change_pct: number | null
-  high: number | null
-  low: number | null
-  volume_ratio: number | null
-  turnover_yi: number | null
-  turnover_rate: number | null
-  iopv: number | null
-  premium_pct: number | null
-  quote_time: string | null
-  anomaly: string | null
-  reasons: string[]
-  shares_yi: number | null
-  shares_delta_yi: number | null
-  nav: number | null
-  scale_yi: number | null
-  shares_date: string | null
-}
-
-interface NationalTeamAlertRow {
-  id: number
-  alert_date: string
-  triggered_at: string
-  code: string
-  name: string
-  kind: string
-  message: string
-  notified: boolean
-  notify_error: string
-}
-
-interface NationalTeamConfig {
-  enabled: boolean
-  intraday_alerts: boolean
-  post_close_alerts: boolean
-  volume_ratio_threshold: number
-  premium_threshold_pct: number
-  min_turnover_yi: number
-  daily_net_buy_threshold_yi: number
-  cooldown_minutes: number
-}
-
-interface NationalTeamLivePayload {
-  as_of: string
-  market_status: string
-  is_trading_day: boolean
-  funds: NationalTeamLiveFund[]
-  alerts: NationalTeamAlertRow[]
-  config: NationalTeamConfig
-}
-
 type CurveResponse =
   | ShareCurvePayload
   | MetricsPayload
   | WatchPayload
-  | NationalTeamPayload
 
 interface WatchRow {
   id: number
@@ -333,12 +254,6 @@ function isMetricsPayload(
   return Boolean(payload && 'metrics' in payload && 'series' in payload && !('funds' in payload))
 }
 
-function isNationalTeamPayload(
-  payload: CurveResponse | null | undefined,
-): payload is NationalTeamPayload {
-  return Boolean(payload && 'funds' in payload && 'metrics' in payload && 'series' in payload)
-}
-
 function isWatchPayload(
   payload: CurveResponse | null | undefined,
 ): payload is WatchPayload {
@@ -389,20 +304,6 @@ const etfSharesApi = {
     fetchAPI<{ ok: boolean }>(`/etf-shares/dividend-watch/items/${id}`, {
       method: 'DELETE',
     }),
-  nationalTeamLive: () =>
-    fetchAPI<NationalTeamLivePayload>('/etf-shares/national-team/live', {
-      timeoutMs: 30_000,
-    }),
-  nationalTeamConfig: (config: NationalTeamConfig) =>
-    fetchAPI<NationalTeamConfig>('/etf-shares/national-team/config', {
-      method: 'PUT',
-      body: JSON.stringify(config),
-    }),
-  nationalTeamTestNotify: () =>
-    fetchAPI<{ success: boolean; error?: string; channels?: number }>(
-      '/etf-shares/national-team/test-notify',
-      { method: 'POST', timeoutMs: 30_000 },
-    ),
 }
 
 function localDateString(): string {
@@ -603,8 +504,7 @@ const GROUP_LABEL_KEYS = {
   dividend: 'etfShares.groups.dividend',
   nonferrous: 'etfShares.groups.nonferrous',
   margin: 'etfShares.groups.margin',
-  nationalTeam: 'etfShares.groups.nationalTeam',
-  intradayFlow: 'etfShares.groups.intradayFlow',
+  broadEtf: 'etfShares.groups.broadEtf',
   coalPrice: 'etfShares.groups.coalPrice',
   coalLtc: 'etfShares.groups.coalLtc',
   coalMonthly: 'etfShares.groups.coalMonthly',
@@ -8210,672 +8110,6 @@ function FundCard({
   )
 }
 
-const NATIONAL_TEAM_POLL_MS = 5000
-const NATIONAL_TEAM_LIVE_POLL_MS = 30_000
-const NATIONAL_TEAM_COLORS: Record<string, string> = {
-  scale_total: '#d97706',
-  net_buy_cumulative: '#0ea5e9',
-  net_buy_daily: '#7c3aed',
-  scale_hs300: '#e5484d',
-  scale_sz50: '#f59e0b',
-  scale_zz500: '#3b82f6',
-  scale_zz1000: '#16a34a',
-  scale_cyb: '#a855f7',
-  scale_kc50: '#0891b2',
-}
-const NATIONAL_TEAM_NET_COLOR = '#0ea5e9'
-const NATIONAL_TEAM_NUMBER_FIELDS: Array<{
-  key: keyof NationalTeamConfig
-  labelKey:
-    | 'etfShares.nationalTeam.config.volumeRatioThreshold'
-    | 'etfShares.nationalTeam.config.premiumThresholdPct'
-    | 'etfShares.nationalTeam.config.minTurnoverYi'
-    | 'etfShares.nationalTeam.config.dailyNetBuyThresholdYi'
-    | 'etfShares.nationalTeam.config.cooldownMinutes'
-  step: number
-}> = [
-  {
-    key: 'volume_ratio_threshold',
-    labelKey: 'etfShares.nationalTeam.config.volumeRatioThreshold',
-    step: 0.1,
-  },
-  {
-    key: 'premium_threshold_pct',
-    labelKey: 'etfShares.nationalTeam.config.premiumThresholdPct',
-    step: 0.05,
-  },
-  {
-    key: 'min_turnover_yi',
-    labelKey: 'etfShares.nationalTeam.config.minTurnoverYi',
-    step: 1,
-  },
-  {
-    key: 'daily_net_buy_threshold_yi',
-    labelKey: 'etfShares.nationalTeam.config.dailyNetBuyThresholdYi',
-    step: 5,
-  },
-  {
-    key: 'cooldown_minutes',
-    labelKey: 'etfShares.nationalTeam.config.cooldownMinutes',
-    step: 5,
-  },
-]
-
-function NationalTeamDashboard({ data }: { data: NationalTeamPayload }) {
-  const { t } = useTranslation('configuration')
-  const { toast } = useToast()
-  const [live, setLive] = useState<NationalTeamLivePayload | null>(null)
-  const [draft, setDraft] = useState<NationalTeamConfig | null>(null)
-  const draftDirty = useRef(false)
-  const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
-  const [category, setCategory] = useState('total')
-
-  const loadLive = useCallback(
-    async (silent = false) => {
-      try {
-        const payload = await etfSharesApi.nationalTeamLive()
-        setLive(payload)
-        setDraft((current) => (draftDirty.current && current ? current : payload.config))
-      } catch (error) {
-        if (!silent) {
-          toast(
-            error instanceof Error ? error.message : t('etfShares.nationalTeam.live.loadFailed'),
-            'error',
-          )
-        }
-      }
-    },
-    [toast, t],
-  )
-
-  useEffect(() => {
-    void loadLive()
-    const timer = window.setInterval(() => void loadLive(true), NATIONAL_TEAM_LIVE_POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [loadLive])
-
-  const metricLabel = (metric: MarginMetric) => {
-    switch (metric.id) {
-      case 'scale_total':
-        return t('etfShares.nationalTeam.metrics.scale_total')
-      case 'net_buy_daily':
-        return t('etfShares.nationalTeam.metrics.net_buy_daily')
-      case 'net_buy_5d':
-        return t('etfShares.nationalTeam.metrics.net_buy_5d')
-      case 'net_buy_20d':
-        return t('etfShares.nationalTeam.metrics.net_buy_20d')
-      case 'net_buy_window':
-        return t('etfShares.nationalTeam.metrics.net_buy_window', { count: data.dates.length })
-      default:
-        return metric.label ?? metric.id
-    }
-  }
-
-  const metricColor = (id: string) =>
-    NATIONAL_TEAM_COLORS[id] ?? (id.startsWith('net_buy') ? NATIONAL_TEAM_NET_COLOR : '#d97706')
-
-  const categoryLabel = (id: string, fallback: string) => {
-    switch (id) {
-      case 'hs300':
-        return t('etfShares.nationalTeam.categories.hs300')
-      case 'sz50':
-        return t('etfShares.nationalTeam.categories.sz50')
-      case 'zz500':
-        return t('etfShares.nationalTeam.categories.zz500')
-      case 'zz1000':
-        return t('etfShares.nationalTeam.categories.zz1000')
-      case 'cyb':
-        return t('etfShares.nationalTeam.categories.cyb')
-      case 'kc50':
-        return t('etfShares.nationalTeam.categories.kc50')
-      default:
-        return fallback
-    }
-  }
-
-  const statusLabel = (status: string) => {
-    switch (status) {
-      case 'trading':
-        return t('etfShares.nationalTeam.status.trading')
-      case 'break':
-        return t('etfShares.nationalTeam.status.break')
-      case 'pre_market':
-        return t('etfShares.nationalTeam.status.pre_market')
-      case 'after_hours':
-        return t('etfShares.nationalTeam.status.after_hours')
-      case 'closed':
-        return t('etfShares.nationalTeam.status.closed')
-      default:
-        return t('etfShares.nationalTeam.status.unknown')
-    }
-  }
-
-  const alertKindLabel = (kind: string) => {
-    switch (kind) {
-      case 'volume':
-        return t('etfShares.nationalTeam.alerts.kindVolume')
-      case 'premium':
-        return t('etfShares.nationalTeam.alerts.kindPremium')
-      case 'volume+premium':
-        return t('etfShares.nationalTeam.alerts.kindVolumePremium')
-      case 'daily_share':
-        return t('etfShares.nationalTeam.alerts.kindDailyShare')
-      default:
-        return kind
-    }
-  }
-
-  const scaleSeries = useMemo<ChartSeries[]>(() => {
-    if (category === 'total') {
-      return [
-        {
-          code: 'scale_total',
-          name: t('etfShares.nationalTeam.charts.scaleSeries'),
-          color: NATIONAL_TEAM_COLORS.scale_total,
-          values: data.series.scale_total ?? [],
-          filled: true,
-        },
-      ]
-    }
-    const meta = data.categories.find((item) => item.id === category)
-    return [
-      {
-        code: `scale_${category}`,
-        name: t('etfShares.nationalTeam.charts.categorySeries', {
-          name: categoryLabel(category, meta?.label ?? category),
-        }),
-        color: NATIONAL_TEAM_COLORS[`scale_${category}`] ?? NATIONAL_TEAM_COLORS.scale_total,
-        values: data.series[`scale_${category}`] ?? [],
-        filled: true,
-      },
-    ]
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, data, t])
-
-  const cumulativeSeries: ChartSeries[] = [
-    {
-      code: 'net_buy_cumulative',
-      name: t('etfShares.nationalTeam.charts.cumulative'),
-      color: NATIONAL_TEAM_NET_COLOR,
-      values: data.series.net_buy_cumulative ?? [],
-      filled: true,
-    },
-  ]
-  const dailySeries: ChartSeries[] = [
-    {
-      code: 'net_buy_daily',
-      name: t('etfShares.nationalTeam.charts.daily'),
-      color: NATIONAL_TEAM_COLORS.net_buy_daily,
-      values: data.series.net_buy_daily ?? [],
-    },
-  ]
-  const sortedFunds = useMemo(
-    () => [...data.funds].sort((left, right) => (right.scale_yi ?? 0) - (left.scale_yi ?? 0)),
-    [data.funds],
-  )
-
-  const categoryTabs = [
-    { id: 'total', label: t('etfShares.nationalTeam.categories.total') },
-    ...data.categories.map((item) => ({ id: item.id, label: categoryLabel(item.id, item.label) })),
-  ]
-  const chartUnit = t('etfShares.nationalTeam.charts.unit')
-
-  const updateDraft = <K extends keyof NationalTeamConfig>(
-    key: K,
-    value: NationalTeamConfig[K],
-  ) => {
-    draftDirty.current = true
-    setDraft((current) => (current ? { ...current, [key]: value } : current))
-  }
-
-  const updateNumber = (key: keyof NationalTeamConfig, raw: string) => {
-    const value = Number(raw)
-    if (!Number.isFinite(value)) return
-    draftDirty.current = true
-    setDraft((current) => (current ? { ...current, [key]: value } : current))
-  }
-
-  const saveConfig = async () => {
-    if (!draft || saving) return
-    setSaving(true)
-    try {
-      const saved = await etfSharesApi.nationalTeamConfig(draft)
-      draftDirty.current = false
-      setDraft(saved)
-      setLive((current) => (current ? { ...current, config: saved } : current))
-      toast(t('etfShares.nationalTeam.config.saved'), 'success')
-    } catch (error) {
-      toast(
-        error instanceof Error ? error.message : t('etfShares.nationalTeam.config.saveFailed'),
-        'error',
-      )
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const testNotify = async () => {
-    if (testing) return
-    setTesting(true)
-    try {
-      const result = await etfSharesApi.nationalTeamTestNotify()
-      if (result.success) {
-        toast(t('etfShares.nationalTeam.config.testSent', { channels: result.channels ?? 0 }), 'success')
-      } else {
-        toast(result.error || t('etfShares.nationalTeam.config.testFailed'), 'error')
-      }
-    } catch (error) {
-      toast(
-        error instanceof Error ? error.message : t('etfShares.nationalTeam.config.testFailed'),
-        'error',
-      )
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  const liveFunds = live?.funds ?? []
-  const liveAlerts = live?.alerts ?? []
-
-  return (
-    <div className="space-y-4">
-      <section className="card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.table.title')}</h2>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="secondary" className="text-[10px]">
-              {t('etfShares.nationalTeam.fundCount', { count: data.funds.length })}
-            </Badge>
-            {data.as_of && (
-              <Badge variant="secondary" className="text-[10px]">
-                {data.as_of}
-              </Badge>
-            )}
-          </div>
-        </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-          {t('etfShares.nationalTeam.caveat')}
-        </p>
-      </section>
-
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        {data.metrics.map((metric) => (
-          <MetricCard
-            key={metric.id}
-            metric={metric}
-            label={metricLabel(metric)}
-            unit={chartUnit}
-            color={metricColor(metric.id)}
-            digits={metric.id === 'scale_total' ? 0 : 1}
-            deltaLabel={t('etfShares.nationalTeam.deltaLabel')}
-          />
-        ))}
-      </div>
-
-      <section className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <span
-              className="h-4 w-1 rounded"
-              style={{ backgroundColor: NATIONAL_TEAM_COLORS.scale_total }}
-            />
-            <h2 className="text-[13px] font-semibold">
-              {t('etfShares.nationalTeam.charts.scaleTitle')}
-            </h2>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {categoryTabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setCategory(item.id)}
-                aria-pressed={category === item.id}
-                className={`rounded-md border px-2 py-1 text-[11px] transition-colors ${
-                  category === item.id
-                    ? 'border-transparent bg-accent/70 font-medium text-foreground'
-                    : 'border-border/60 text-muted-foreground hover:bg-accent/40'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="px-2 pb-2 pt-3 md:px-4">
-          <ShareChart
-            dates={data.dates}
-            series={scaleSeries}
-            emptyText={t('etfShares.nationalTeam.charts.empty')}
-            unitLabel={chartUnit}
-            valueUnit={chartUnit}
-            valueDigits={0}
-            ariaLabel={t('etfShares.nationalTeam.charts.scaleTitle')}
-          />
-        </div>
-      </section>
-
-      <div className="grid gap-4 xl:grid-cols-2">
-        <section className="card overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
-            <span
-              className="h-4 w-1 rounded"
-              style={{ backgroundColor: NATIONAL_TEAM_NET_COLOR }}
-            />
-            <h2 className="text-[13px] font-semibold">
-              {t('etfShares.nationalTeam.charts.cumulativeTitle')}
-            </h2>
-          </div>
-          <div className="px-2 pb-2 pt-3 md:px-4">
-            <ShareChart
-              dates={data.dates}
-              series={cumulativeSeries}
-              emptyText={t('etfShares.nationalTeam.charts.empty')}
-              unitLabel={chartUnit}
-              valueUnit={chartUnit}
-              valueDigits={1}
-              zeroBased
-              ariaLabel={t('etfShares.nationalTeam.charts.cumulativeTitle')}
-            />
-          </div>
-        </section>
-        <section className="card overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
-            <span
-              className="h-4 w-1 rounded"
-              style={{ backgroundColor: NATIONAL_TEAM_COLORS.net_buy_daily }}
-            />
-            <h2 className="text-[13px] font-semibold">
-              {t('etfShares.nationalTeam.charts.dailyTitle')}
-            </h2>
-          </div>
-          <div className="px-2 pb-2 pt-3 md:px-4">
-            <ShareChart
-              dates={data.dates}
-              series={dailySeries}
-              emptyText={t('etfShares.nationalTeam.charts.empty')}
-              unitLabel={chartUnit}
-              valueUnit={chartUnit}
-              valueDigits={1}
-              zeroBased
-              ariaLabel={t('etfShares.nationalTeam.charts.dailyTitle')}
-            />
-          </div>
-        </section>
-      </div>
-
-      <section className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
-          <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.table.title')}</h2>
-          <span className="text-[11px] text-muted-foreground">
-            {t('etfShares.nationalTeam.table.hint')}
-          </span>
-        </div>
-        {sortedFunds.length === 0 ? (
-          <div className="flex h-[120px] items-center justify-center text-[12px] text-muted-foreground">
-            {t('etfShares.nationalTeam.table.empty')}
-          </div>
-        ) : (
-          <div className="overflow-x-auto scrollbar">
-            <table className="w-full min-w-[920px] text-[12px]">
-              <thead>
-                <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">{t('etfShares.nationalTeam.table.fund')}</th>
-                  <th className="px-3 py-2 font-medium">{t('etfShares.nationalTeam.table.category')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.shares')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.delta')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.deltaPct')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.nav')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.scale')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.netBuy')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.netBuy5d')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.netBuy20d')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('etfShares.nationalTeam.table.latestDate')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedFunds.map((fund) => (
-                  <tr key={fund.code} className="border-b border-border/40 last:border-0">
-                    <td className="px-3 py-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-sm"
-                          style={{
-                            backgroundColor:
-                              NATIONAL_TEAM_COLORS[`scale_${fund.category}`] ?? '#d97706',
-                          }}
-                        />
-                        <span className="font-medium text-foreground">{fund.name}</span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {fund.code}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">
-                      {categoryLabel(fund.category, fund.category_label)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono">{formatValue(fund.latest)}</td>
-                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.delta)}`}>
-                      {formatDelta(fund.delta)}
-                    </td>
-                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.delta_pct)}`}>
-                      {formatPercent(fund.delta_pct)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono">{formatValue(fund.nav, 3)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{formatValue(fund.scale_yi, 1)}</td>
-                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.net_buy_yi)}`}>
-                      {formatDelta(fund.net_buy_yi, 1)}
-                    </td>
-                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.net_buy_5d_yi)}`}>
-                      {formatDelta(fund.net_buy_5d_yi, 1)}
-                    </td>
-                    <td className={`px-3 py-2 text-right font-mono ${marketSignTextClass(fund.net_buy_20d_yi)}`}>
-                      {formatDelta(fund.net_buy_20d_yi, 1)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-[11px] text-muted-foreground">
-                      {fund.latest_date ?? '--'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.live.title')}</h2>
-            {live && (
-              <Badge variant="secondary" className="text-[10px]">
-                {statusLabel(live.market_status)}
-              </Badge>
-            )}
-            {live?.as_of && (
-              <span className="text-[11px] text-muted-foreground">
-                {t('etfShares.nationalTeam.live.updatedAt', {
-                  time: live.as_of.slice(11, 19),
-                })}
-              </span>
-            )}
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            {t('etfShares.nationalTeam.live.hint')}
-          </span>
-        </div>
-        {liveFunds.length === 0 ? (
-          <div className="flex h-[120px] items-center justify-center text-[12px] text-muted-foreground">
-            {t('etfShares.nationalTeam.live.empty')}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 md:p-4 xl:grid-cols-3">
-            {liveFunds.map((fund) => {
-              const anomaly = Boolean(fund.anomaly)
-              return (
-                <div
-                  key={fund.code}
-                  className={`rounded-xl border p-3 ${
-                    anomaly
-                      ? 'border-amber-500/70 bg-amber-500/10'
-                      : 'border-border/60 bg-card/60'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-[12px] font-medium text-foreground">
-                        {fund.name}
-                      </div>
-                      <div className="font-mono text-[10px] text-muted-foreground">
-                        {fund.code} · {categoryLabel(fund.category, fund.category_label)}
-                      </div>
-                    </div>
-                    {anomaly && (
-                      <Badge variant="secondary" className="shrink-0 text-[10px]">
-                        {t('etfShares.nationalTeam.live.anomaly')}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="mt-2 flex items-baseline gap-2">
-                    <span className="font-mono text-[18px] font-bold leading-none text-foreground">
-                      {formatValue(fund.price, 3)}
-                    </span>
-                    <span className={`font-mono text-[12px] ${marketSignTextClass(fund.change_pct)}`}>
-                      {formatPercent(fund.change_pct)}
-                    </span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px]">
-                    <div className="flex justify-between gap-1">
-                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.turnover')}</span>
-                      <span>{formatValue(fund.turnover_yi, 1)}{chartUnit}</span>
-                    </div>
-                    <div className="flex justify-between gap-1">
-                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.volumeRatio')}</span>
-                      <span>{formatValue(fund.volume_ratio, 2)}</span>
-                    </div>
-                    <div className="flex justify-between gap-1">
-                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.premium')}</span>
-                      <span className={marketSignTextClass(fund.premium_pct)}>
-                        {formatPercent(fund.premium_pct)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-1">
-                      <span className="text-muted-foreground">{t('etfShares.nationalTeam.live.scale')}</span>
-                      <span>{formatValue(fund.scale_yi, 0)}{chartUnit}</span>
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-        <div className="border-t border-border/60 px-4 py-3">
-          <h3 className="text-[12px] font-semibold">{t('etfShares.nationalTeam.live.alertsTitle')}</h3>
-          {liveAlerts.length === 0 ? (
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              {t('etfShares.nationalTeam.live.alertsEmpty')}
-            </p>
-          ) : (
-            <div className="mt-2 max-h-[220px] space-y-1.5 overflow-y-auto scrollbar">
-              {liveAlerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className="flex flex-wrap items-center gap-2 rounded-lg border border-border/50 px-2.5 py-1.5 text-[11px]"
-                >
-                  <span className="font-mono text-muted-foreground">{alert.triggered_at}</span>
-                  <Badge variant="secondary" className="text-[10px]">
-                    {alertKindLabel(alert.kind)}
-                  </Badge>
-                  <span className="min-w-0 flex-1 truncate text-foreground">{alert.message}</span>
-                  <span
-                    className={`shrink-0 ${alert.notified ? 'text-muted-foreground' : 'text-amber-600'}`}
-                    title={alert.notify_error || undefined}
-                  >
-                    {alert.notified
-                      ? t('etfShares.nationalTeam.live.notified')
-                      : alert.notify_error
-                        ? t('etfShares.nationalTeam.live.notifyFailed')
-                        : t('etfShares.nationalTeam.live.notNotified')}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
-          <h2 className="text-[13px] font-semibold">{t('etfShares.nationalTeam.config.title')}</h2>
-          <span className="text-[11px] text-muted-foreground">
-            {t('etfShares.nationalTeam.config.hint')}
-          </span>
-        </div>
-        {draft ? (
-          <div className="space-y-3 p-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              {(
-                [
-                  { key: 'enabled', labelKey: 'etfShares.nationalTeam.config.enabled' },
-                  { key: 'intraday_alerts', labelKey: 'etfShares.nationalTeam.config.intradayAlerts' },
-                  { key: 'post_close_alerts', labelKey: 'etfShares.nationalTeam.config.postCloseAlerts' },
-                ] as const
-              ).map((item) => (
-                <div
-                  key={item.key}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2"
-                >
-                  <Label className="text-[12px]">{t(item.labelKey)}</Label>
-                  <Switch
-                    checked={draft[item.key]}
-                    onCheckedChange={(checked) => updateDraft(item.key, checked)}
-                    aria-label={t(item.labelKey)}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              {NATIONAL_TEAM_NUMBER_FIELDS.map((field) => (
-                <div key={field.key} className="space-y-1">
-                  <Label className="text-[11px] text-muted-foreground">{t(field.labelKey)}</Label>
-                  <Input
-                    type="number"
-                    step={field.step}
-                    value={String(draft[field.key] ?? '')}
-                    onChange={(event) => updateNumber(field.key, event.target.value)}
-                    className="h-8 text-[12px]"
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={() => void saveConfig()} disabled={saving || testing}>
-                {saving
-                  ? t('etfShares.nationalTeam.config.saving')
-                  : t('etfShares.nationalTeam.config.save')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void testNotify()}
-                disabled={saving || testing}
-              >
-                {testing
-                  ? t('etfShares.nationalTeam.config.testing')
-                  : t('etfShares.nationalTeam.config.test')}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex h-[80px] items-center justify-center text-[12px] text-muted-foreground">
-            {t('etfShares.nationalTeam.charts.empty')}
-          </div>
-        )}
-      </section>
-    </div>
-  )
-}
-
 function PlannedGroup({ group, label }: { group: GroupMeta; label: string }) {
   const { t } = useTranslation('configuration')
   return (
@@ -8969,7 +8203,7 @@ function EtfSharesPage() {
     total: number
   } | null>(null)
   const [usCompareRefreshSignal, setUsCompareRefreshSignal] = useState(0)
-  const [intradayFlowRefreshSignal, setIntradayFlowRefreshSignal] = useState(0)
+  const [broadEtfRefreshSignal, setBroadEtfRefreshSignal] = useState(0)
   const refreshIntent = useRef(false)
 
   const groupLabel = useCallback(
@@ -9022,7 +8256,11 @@ function EtfSharesPage() {
     refreshIntent.current = false
 
     const planned = catalog?.groups.some((group) => group.id === groupId && !group.available)
-    if (planned || groupId === 'usCompare' || groupId === 'intradayFlow') {
+    if (
+      planned ||
+      groupId === 'usCompare' ||
+      groupId === 'broadEtf'
+    ) {
       setLoading(false)
       setFilling(false)
       setCurve(null)
@@ -9044,16 +8282,7 @@ function EtfSharesPage() {
         if (cancelled) return
         setCurve(data)
         setLoading(false)
-        if (isNationalTeamPayload(data)) {
-          setFocusedCode(null)
-          const pending = !data.coverage.complete
-          setFilling(pending)
-          if (pending) {
-            timer = window.setTimeout(() => {
-              if (!cancelled) void run('curve')
-            }, NATIONAL_TEAM_POLL_MS)
-          }
-        } else if (isMetricsPayload(data) || isWatchPayload(data)) {
+        if (isMetricsPayload(data) || isWatchPayload(data)) {
           setFocusedCode(null)
           setFilling(false)
         } else {
@@ -9094,7 +8323,6 @@ function EtfSharesPage() {
   const isDividendGroup = activeGroup?.id === 'dividend'
   const isNonferrousGroup = activeGroup?.id === 'nonferrous'
   const isMarginGroup = activeGroup?.id === 'margin'
-  const isNationalTeamGroup = activeGroup?.id === 'nationalTeam'
   const isCoalGroup = activeGroup?.id === 'coalPrice'
   const isCoalLtcGroup = activeGroup?.id === 'coalLtc'
   const isCoalMonthlyGroup = activeGroup?.id === 'coalMonthly'
@@ -9114,11 +8342,9 @@ function EtfSharesPage() {
   const isSectorDividendYieldGroup = activeGroup?.id === 'sectorDividendYield'
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
-  const isIntradayFlowGroup = activeGroup?.id === 'intradayFlow'
-  const pageTitle = isIntradayFlowGroup
-    ? t('etfShares.intradayFlow.title')
-    : isNationalTeamGroup
-    ? t('etfShares.nationalTeam.title')
+  const isBroadEtfGroup = activeGroup?.id === 'broadEtf'
+  const pageTitle = isBroadEtfGroup
+    ? t('etfShares.broadEtf.title')
     : isSz50Group
     ? t('etfShares.sz50.title')
     : isDividendGroup
@@ -9170,10 +8396,8 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.title')
                     : t('etfShares.title')
-  const pageBadge = isIntradayFlowGroup
-    ? t('etfShares.intradayFlow.badge')
-    : isNationalTeamGroup
-    ? t('etfShares.nationalTeam.badge')
+  const pageBadge = isBroadEtfGroup
+    ? t('etfShares.broadEtf.badge')
     : isSz50Group
     ? t('etfShares.sz50.badge')
     : isDividendGroup
@@ -9225,10 +8449,8 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.badge')
                     : t('etfShares.badge')
-  const pageSubtitle = isIntradayFlowGroup
-    ? t('etfShares.intradayFlow.subtitle')
-    : isNationalTeamGroup
-    ? t('etfShares.nationalTeam.subtitle')
+  const pageSubtitle = isBroadEtfGroup
+    ? t('etfShares.broadEtf.subtitle')
     : isSz50Group
     ? t('etfShares.sz50.subtitle')
     : isDividendGroup
@@ -9288,10 +8510,8 @@ function EtfSharesPage() {
   const chartTitle = t('etfShares.chart.title')
   const chartEmpty = t('etfShares.chart.empty')
   const chartYUnit = t('etfShares.chart.yUnit')
-  const loadingText = isIntradayFlowGroup
-    ? t('etfShares.intradayFlow.loading')
-    : isNationalTeamGroup
-    ? t('etfShares.nationalTeam.loading')
+  const loadingText = isBroadEtfGroup
+    ? t('etfShares.broadEtf.loading')
     : isCoalLtcGroup
     ? t('etfShares.coalLtc.loading')
     : isCoalGroup
@@ -9333,10 +8553,8 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.loading')
                     : t('etfShares.loading')
-  const noDataText = isIntradayFlowGroup
-    ? t('etfShares.intradayFlow.noData')
-    : isNationalTeamGroup
-    ? t('etfShares.nationalTeam.noData')
+  const noDataText = isBroadEtfGroup
+    ? t('etfShares.broadEtf.noData')
     : isCoalLtcGroup
     ? t('etfShares.coalLtc.noData')
     : isCoalGroup
@@ -9379,18 +8597,14 @@ function EtfSharesPage() {
                     ? t('etfShares.margin.noData')
                     : t('etfShares.errors.noData')
   const metricsCurve = isMetricsPayload(curve) ? curve : null
-  const nationalTeamCurve = isNationalTeamPayload(curve) ? curve : null
   const watchPayload = isWatchPayload(curve) ? curve : null
   const shareCurve =
     curve &&
     !isMetricsPayload(curve) &&
-    !isWatchPayload(curve) &&
-    !isNationalTeamPayload(curve)
+    !isWatchPayload(curve)
       ? curve
       : null
-  const hasData = nationalTeamCurve
-    ? nationalTeamCurve.dates.length > 0 && nationalTeamCurve.funds.length > 0
-    : metricsCurve
+  const hasData = metricsCurve
     ? metricsCurve.metrics.length > 0 && metricsCurve.dates.length > 0
     : watchPayload
       ? watchPayload.rows.length > 0
@@ -9482,9 +8696,9 @@ function EtfSharesPage() {
           } else {
             await etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true)
           }
-        } else if (group.id === 'intradayFlow') {
-          if (groupId === 'intradayFlow') {
-            setIntradayFlowRefreshSignal((current) => current + 1)
+        } else if (group.id === 'broadEtf') {
+          if (groupId === 'broadEtf') {
+            setBroadEtfRefreshSignal((current) => current + 1)
           } else {
             await etfSharesApi.refresh(group.id, days, false)
           }
@@ -9514,7 +8728,7 @@ function EtfSharesPage() {
     } else {
       toast(t('etfShares.refreshAllDone', { count: targets.length }), 'success')
     }
-    if (groupId !== 'usCompare' && groupId !== 'intradayFlow') {
+    if (groupId !== 'usCompare' && groupId !== 'broadEtf') {
       refreshIntent.current = false
       setReloadToken((current) => current + 1)
     }
@@ -9622,7 +8836,7 @@ function EtfSharesPage() {
                   <p className="mt-1 text-[12px] text-muted-foreground md:text-[13px]">
                     {pageSubtitle}
                   </p>
-                  {!isUsCompareGroup && !isIntradayFlowGroup && (
+                  {!isUsCompareGroup && !isBroadEtfGroup && (
                     <p className="mt-0.5 text-[11px] text-muted-foreground/80">
                       {updatedLine}
                       {updatedCount}
@@ -9635,7 +8849,7 @@ function EtfSharesPage() {
           {activeGroup?.available !== false && (
             <div className="flex items-center gap-2">
               {!isUsCompareGroup &&
-                !isIntradayFlowGroup &&
+                !isBroadEtfGroup &&
                 !isCoalGroup &&
                 !isCoalLtcGroup &&
                 !isCoalMonthlyGroup &&
@@ -9670,7 +8884,7 @@ function EtfSharesPage() {
                   </SelectContent>
                 </Select>
               )}
-              {!isUsCompareGroup && !isIntradayFlowGroup && (
+              {!isUsCompareGroup && !isBroadEtfGroup && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -9761,8 +8975,8 @@ function EtfSharesPage() {
 
           {activeGroup && !activeGroup.available ? (
             <PlannedGroup group={activeGroup} label={groupLabel(activeGroup)} />
-          ) : isIntradayFlowGroup ? (
-            <IntradayFlowMonitor refreshSignal={intradayFlowRefreshSignal} />
+          ) : isBroadEtfGroup ? (
+            <BroadEtfMonitor refreshSignal={broadEtfRefreshSignal} />
           ) : isUsCompareGroup ? (
             <UsCompareDashboard refreshSignal={usCompareRefreshSignal} />
           ) : loading ? (
@@ -9806,8 +9020,6 @@ function EtfSharesPage() {
             <SectorDividendYieldDashboard data={metricsCurve} />
           ) : isDividendWatchGroup && watchPayload ? (
             <DividendWatchDashboard data={watchPayload} onChanged={handleCoalChanged} />
-          ) : isNationalTeamGroup && nationalTeamCurve ? (
-            <NationalTeamDashboard data={nationalTeamCurve} />
           ) : !hasData ? (
             <section className="card flex h-[320px] flex-col items-center justify-center gap-2 px-6 text-center">
               <p className="text-[13px] text-muted-foreground">{noDataText}</p>

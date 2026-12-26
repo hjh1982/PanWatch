@@ -8,10 +8,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from src.modules.market import (
+    broad_etf_service,
     coal_price_service,
     dividend_watch_service,
-    intraday_flow_service,
-    national_team_service,
     us_compare_service,
 )
 from src.modules.market.etf_share_service import catalog_payload
@@ -75,7 +74,7 @@ async def etf_share_refresh(
         raise api_error(400, "etf_share_group_invalid", "未知的 ETF 分组") from exc
 
 
-class NationalTeamConfigCommand(BaseModel):
+class BroadEtfConfigCommand(BaseModel):
     enabled: bool | None = None
     intraday_alerts: bool | None = None
     post_close_alerts: bool | None = None
@@ -86,14 +85,63 @@ class NationalTeamConfigCommand(BaseModel):
     cooldown_minutes: int | None = None
 
 
-@router.get("/national-team/live")
-async def national_team_live(db: Session = Depends(get_db)):
-    return await asyncio.to_thread(lambda: national_team_service.live_payload(db))
+def _section_list(raw: str | None) -> list[str] | None:
+    if not raw:
+        return None
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    return parts or None
 
 
-@router.put("/national-team/config")
-async def national_team_config(
-    command: NationalTeamConfigCommand,
+@router.get("/broad-etf/dashboard")
+async def broad_etf_dashboard(
+    date: str | None = Query(default=None),
+    days: int = Query(default=90, ge=5, le=1200),
+    sections: str | None = Query(default=None),
+    refresh: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    try:
+        return await asyncio.to_thread(
+            lambda: broad_etf_service.get_dashboard(
+                db,
+                date=date,
+                days=days,
+                sections=_section_list(sections),
+                force=refresh,
+            )
+        )
+    except ValueError as exc:
+        raise api_error(400, "broad_etf_date_invalid", str(exc)) from exc
+
+
+@router.post("/broad-etf/refresh")
+async def broad_etf_refresh(
+    date: str | None = Query(default=None),
+    days: int = Query(default=90, ge=5, le=1200),
+    sections: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    try:
+        return await asyncio.to_thread(
+            lambda: broad_etf_service.refresh_dashboard(
+                db,
+                date=date,
+                days=days,
+                sections=_section_list(sections),
+            )
+        )
+    except ValueError as exc:
+        raise api_error(400, "broad_etf_date_invalid", str(exc)) from exc
+
+
+@router.get("/broad-etf/config")
+async def broad_etf_config_get(db: Session = Depends(get_db)):
+    return await asyncio.to_thread(lambda: broad_etf_service.load_config(db))
+
+
+@router.put("/broad-etf/config")
+async def broad_etf_config(
+    command: BroadEtfConfigCommand,
     db: Session = Depends(get_db),
 ):
     updates = {
@@ -103,28 +151,15 @@ async def national_team_config(
     }
     try:
         return await asyncio.to_thread(
-            lambda: national_team_service.save_config(db, updates)
+            lambda: broad_etf_service.save_config(db, updates)
         )
     except ValueError as exc:
-        raise api_error(400, "national_team_config_invalid", str(exc)) from exc
+        raise api_error(400, "broad_etf_config_invalid", str(exc)) from exc
 
 
-@router.post("/national-team/test-notify")
-async def national_team_test_notify(db: Session = Depends(get_db)):
-    return await national_team_service.send_test_notification(db)
-
-
-@router.get("/intraday-flow")
-async def etf_share_intraday_flow(
-    date: str | None = Query(default=None),
-    refresh: bool = Query(default=False),
-):
-    try:
-        return await asyncio.to_thread(
-            lambda: intraday_flow_service.get_payload(date, force=refresh)
-        )
-    except ValueError as exc:
-        raise api_error(400, "intraday_flow_date_invalid", str(exc)) from exc
+@router.post("/broad-etf/test-notify")
+async def broad_etf_test_notify(db: Session = Depends(get_db)):
+    return await broad_etf_service.send_test_notification(db)
 
 
 @router.get("/us-compare")

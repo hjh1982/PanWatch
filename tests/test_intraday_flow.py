@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from src.modules.market import intraday_flow_service as service
-from src.modules.market.api import etf_shares as etf_shares_api
 
 YI = 1e8
 DATES = [
@@ -234,36 +231,3 @@ def test_请求日期非法或不在五日窗口时拒绝():
         service.compute_payload(_selected_pool_days(), {}, {}, requested_date="2026-12-30")
     with pytest.raises(service.InvalidFlowDate):
         service.compute_payload(_selected_pool_days(), {}, {}, requested_date="not-a-date")
-
-
-def test_盘中放量接口转发日期与刷新参数(monkeypatch):
-    calls: list[tuple[str | None, bool]] = []
-
-    def fake_payload(requested_date=None, *, force=False):
-        calls.append((requested_date, force))
-        return {"group": "intradayFlow", "date": requested_date, "clusters": []}
-
-    monkeypatch.setattr(service, "get_payload", fake_payload)
-    app = FastAPI()
-    app.include_router(etf_shares_api.router, prefix="/api/etf-shares")
-
-    response = TestClient(app).get(
-        "/api/etf-shares/intraday-flow?date=2026-12-24&refresh=1"
-    )
-
-    assert response.status_code == 200
-    assert response.json()["date"] == "2026-12-24"
-    assert calls == [("2026-12-24", True)]
-
-
-def test_盘中放量接口日期错误返回四百(monkeypatch):
-    def fake_payload(requested_date=None, *, force=False):
-        raise service.InvalidFlowDate("所选日期不在五日分时数据窗口内")
-
-    monkeypatch.setattr(service, "get_payload", fake_payload)
-    app = FastAPI()
-    app.include_router(etf_shares_api.router, prefix="/api/etf-shares")
-
-    response = TestClient(app).get("/api/etf-shares/intraday-flow?date=2026-12-30")
-
-    assert response.status_code == 400
