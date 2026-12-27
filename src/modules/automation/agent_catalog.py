@@ -17,7 +17,11 @@ WORKFLOW_AGENT_NAMES: tuple[str, ...] = (
     "premarket_outlook",
     "intraday_monitor",
     "daily_report",
+    "weekly_report",
 )
+
+# Portfolio-level agents that run on their own schedule without stock bindings.
+GLOBAL_AGENT_NAMES: frozenset[str] = frozenset({"weekly_report"})
 
 # Retired identifiers reject old imports, filter obsolete suggestions, and
 # classify historical reports; they have no runtime implementation or seed.
@@ -108,6 +112,18 @@ AGENT_SEED_SPECS: tuple[AgentSeedSpec, ...] = (
         kind=AGENT_KIND_WORKFLOW,
         visible=True,
         display_order=30,
+    ),
+    AgentSeedSpec(
+        name="weekly_report",
+        display_name="每周周报",
+        description="周五收盘后程序自动拼装本周市场、账户表现、操作回顾与下周关注，"
+        "生成固定五段式周报并推送 Bark（不使用 AI）",
+        enabled=False,
+        schedule="0 16 * * 5",
+        execution_mode="batch",
+        kind=AGENT_KIND_WORKFLOW,
+        visible=True,
+        display_order=35,
     ),
     AgentSeedSpec(
         name="tradingagents",

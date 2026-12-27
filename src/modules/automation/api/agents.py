@@ -21,6 +21,7 @@ from src.web.errors import ai_api_error, api_error
 from src.modules.automation.agent_catalog import (
     AGENT_KIND_CAPABILITY,
     AGENT_KIND_WORKFLOW,
+    GLOBAL_AGENT_NAMES,
     infer_agent_kind,
 )
 from src.modules.automation.agent_runs import ACTIVE_RUN_TTL_SEC, _as_utc
@@ -135,11 +136,17 @@ def agents_health(
         if a.enabled:
             try:
                 runs = []
-                for plan in schedule_plans(db, a):
-                    runs.extend(preview_schedule(plan.schedule, count=3, timezone=tz, start=now,
-                        markets=plan.markets, phase=schedule_phase(a.name)))
-                    next_24h_count += count_runs_within(plan.schedule, start=now, end=horizon,
-                        timezone=tz, markets=plan.markets, phase=schedule_phase(a.name))
+                if a.name in GLOBAL_AGENT_NAMES:
+                    if a.schedule:
+                        runs.extend(preview_schedule(a.schedule, count=3, timezone=tz, start=now))
+                        next_24h_count += count_runs_within(a.schedule, start=now, end=horizon,
+                            timezone=tz)
+                else:
+                    for plan in schedule_plans(db, a):
+                        runs.extend(preview_schedule(plan.schedule, count=3, timezone=tz, start=now,
+                            markets=plan.markets, phase=schedule_phase(a.name)))
+                        next_24h_count += count_runs_within(plan.schedule, start=now, end=horizon,
+                            timezone=tz, markets=plan.markets, phase=schedule_phase(a.name))
                 next_runs = [r.isoformat() for r in sorted(set(runs))[:3]]
             except Exception:
                 next_runs = []
@@ -166,7 +173,10 @@ def agents_health(
         if registered is not None:
             scheduled = a.name in registered
             if a.enabled and (a.kind or infer_agent_kind(a.name)) == AGENT_KIND_WORKFLOW and not scheduled:
-                warnings.append("已启用但未注册到调度器：没有任何个股绑定或调度计划，请在股票详情中绑定后重载调度器")
+                if a.name in GLOBAL_AGENT_NAMES:
+                    warnings.append("已启用但未注册到调度器：请确认调度表达式有效后重载调度器")
+                else:
+                    warnings.append("已启用但未注册到调度器：没有任何个股绑定或调度计划，请在股票详情中绑定后重载调度器")
 
         out.append(
             {
@@ -353,8 +363,11 @@ def preview_schedule_expr(schedule: str, count: int = Query(default=5, ge=1, le=
         agent = db.query(AgentConfig).filter(AgentConfig.name == agent_name).first()
         if agent is None:
             raise api_error(404, "agent_not_found", "Agent 不存在")
-        plans = schedule_plans(db, agent, global_schedule=schedule)
-        markets = sorted({market for plan in plans if plan.stock_agent_id is None for market in plan.markets})
+        if agent.name in GLOBAL_AGENT_NAMES:
+            markets = None
+        else:
+            plans = schedule_plans(db, agent, global_schedule=schedule)
+            markets = sorted({market for plan in plans if plan.stock_agent_id is None for market in plan.markets})
     try:
         runs = preview_schedule(schedule, count=count, timezone=tz, markets=markets,
                                 phase=schedule_phase(agent_name)) if schedule else []
@@ -371,6 +384,13 @@ def preview_agent_schedule(agent_name: str, count: int = Query(default=5, ge=1, 
     agent = db.query(AgentConfig).filter(AgentConfig.name == agent_name).first()
     if not agent:
         raise api_error(404, "agent_not_found", f"Agent {agent_name} 不存在")
+    if agent.name in GLOBAL_AGENT_NAMES:
+        try:
+            runs = preview_schedule(agent.schedule, count=count, timezone=tz) if agent.schedule else []
+        except ValueError as exc:
+            raise api_error(400, "agent_schedule_invalid", "调度表达式无法解析") from exc
+        return {"schedule": agent.schedule, "timezone": tz,
+                "next_runs": [r.isoformat() for r in runs[:count]], "calendar_filtered": False}
     try:
         runs = [run for plan in schedule_plans(db, agent)
                 for run in preview_schedule(plan.schedule, count=count, timezone=tz,

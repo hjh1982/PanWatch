@@ -40,6 +40,7 @@ from src.platform.observability.log_context import install_log_record_factory, l
 from src.modules.automation.agent_catalog import (
     AGENT_SEED_SPECS,
     AGENT_KIND_WORKFLOW,
+    GLOBAL_AGENT_NAMES,
 )
 from src.modules.strategy.strategy_catalog import ensure_strategy_catalog
 from src.modules.automation.base import AgentContext, PortfolioInfo, AccountInfo, PositionInfo
@@ -48,6 +49,7 @@ from src.modules.automation.intraday_monitor import IntradayMonitorAgent
 from src.modules.automation.morning_report import MorningReportAgent
 from src.modules.automation.premarket_outlook import PremarketOutlookAgent
 from src.modules.automation.tradingagents import TradingAgentsAgent
+from src.modules.automation.weekly_report import WeeklyReportAgent
 from src.modules.market.data_collector import DEFAULT_TEST_SYMBOLS
 
 logger = logging.getLogger(__name__)
@@ -1063,6 +1065,7 @@ AGENT_REGISTRY: dict[str, type] = {
     "daily_report": DailyReportAgent,
     "premarket_outlook": PremarketOutlookAgent,
     "morning_report": MorningReportAgent,
+    "weekly_report": WeeklyReportAgent,
     "intraday_monitor": IntradayMonitorAgent,
     "tradingagents": TradingAgentsAgent,
 }
@@ -1091,6 +1094,26 @@ def build_scheduler() -> AgentScheduler:
             if not agent_cls:
                 logger.warning(f"Agent {cfg.name} 未在 AGENT_REGISTRY 中注册")
                 continue
+            agent_kwargs = cfg.config or {}
+            try:
+                agent_instance = (
+                    agent_cls(**agent_kwargs) if agent_kwargs else agent_cls()
+                )
+            except TypeError:
+                agent_instance = agent_cls()
+            if cfg.name in GLOBAL_AGENT_NAMES:
+                schedule = (cfg.schedule or "").strip()
+                if not schedule:
+                    logger.warning(
+                        f"Agent {cfg.display_name}({cfg.name}) 是全局任务但未配置调度表达式，"
+                        "调度器不会运行它；请设置执行周期后重载调度器"
+                    )
+                    continue
+                sched.register(
+                    agent_instance, schedule=schedule,
+                    execution_mode=cfg.execution_mode or "batch",
+                )
+                continue
             from src.modules.automation.scheduling_policy import schedule_plans
             plans = schedule_plans(db, cfg)
             if not plans:
@@ -1100,13 +1123,6 @@ def build_scheduler() -> AgentScheduler:
                 )
                 continue
 
-            agent_kwargs = cfg.config or {}
-            try:
-                agent_instance = (
-                    agent_cls(**agent_kwargs) if agent_kwargs else agent_cls()
-                )
-            except TypeError:
-                agent_instance = agent_cls()
             for plan in plans:
                 sched.register(
                     agent_instance, schedule=plan.schedule,
@@ -1216,7 +1232,7 @@ async def trigger_agent(agent_name: str) -> str:
         logger.info(
             f"[watchlist] Agent={agent_name} count={len(watchlist)} symbols={[s.symbol for s in watchlist]}"
         )
-        if not watchlist:
+        if not watchlist and agent_name not in GLOBAL_AGENT_NAMES:
             return f"Agent {agent_name} 没有关联的自选股"
 
         model, service = resolve_ai_model(agent_name)
@@ -1270,6 +1286,8 @@ async def trigger_agent(agent_name: str) -> str:
                     ),
                     notify_sent=bool(raw.get("notified", False)),
                     model_label=context.model_label,
+                    report_url=str(raw.get("report_url") or ""),
+                    report_subtitle=str(raw.get("subtitle") or ""),
                 )
                 return result.content
         except Exception as e:

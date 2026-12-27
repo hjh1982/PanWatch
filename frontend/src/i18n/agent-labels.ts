@@ -5,6 +5,7 @@ const KNOWN_AGENTS = new Set([
   'premarket_outlook',
   'intraday_monitor',
   'daily_report',
+  'weekly_report',
   'tradingagents',
 ])
 

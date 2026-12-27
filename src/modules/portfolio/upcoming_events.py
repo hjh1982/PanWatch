@@ -195,3 +195,56 @@ def disclosure_deadlines(market: str, today: date,
                     label, ""
                 ))
     return events
+
+
+def collect_portfolio_events(db, today: date | None = None) -> list[dict]:
+    """聚合启用账户持仓的未来事件（分红登记/除息、限售解禁、财报披露）。
+
+    返回按日期/类型/代码排序的去重事件列表，格式同 _event。
+    """
+    from src.modules.portfolio.api.accounts import get_portfolio_summary
+
+    summary = get_portfolio_summary(
+        include_quotes=False, refresh_exchange_rates=False, db=db
+    )
+    cn_symbols: list[str] = []
+    hk_symbols: list[str] = []
+    name_map: dict[str, str] = {}
+    for acc in summary["accounts"]:
+        for pos in acc["positions"]:
+            symbol = pos["symbol"]
+            name_map[symbol] = pos["name"]
+            if pos["market"] == "CN" and symbol not in cn_symbols:
+                cn_symbols.append(symbol)
+            elif pos["market"] == "HK" and symbol not in hk_symbols:
+                hk_symbols.append(symbol)
+
+    ref_today = today or datetime.now().date()
+    events: list[dict] = []
+    if cn_symbols:
+        events += dividend_events(cn_symbols, name_map, ref_today)
+        events += lift_events(cn_symbols, name_map, ref_today)
+        events += disclosure_deadlines("CN", ref_today)
+        meta = [
+            (
+                s,
+                name_map.get(s, s),
+                ("SH" if s.startswith(("6", "9")) else "SZ") + s,
+            )
+            for s in cn_symbols
+            if s[0] in "036"
+        ]
+        events += disclosure_events(meta, ref_today)
+    if hk_symbols:
+        events += disclosure_deadlines("HK", ref_today)
+
+    seen: set = set()
+    uniq: list[dict] = []
+    for ev in events:
+        key = (ev["date"], ev["type"], ev["symbol"], ev["title"])
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(ev)
+    uniq.sort(key=lambda e: (e["date"], e["type"], e["symbol"]))
+    return uniq

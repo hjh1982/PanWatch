@@ -193,6 +193,7 @@ class BaseAgent(ABC):
             "daily_report": "Daily report",
             "premarket_outlook": "Pre-market outlook",
             "morning_report": "Morning report",
+            "weekly_report": "Weekly report",
             "intraday_monitor": "Intraday monitor",
             "tradingagents": "Deep analysis",
         }
@@ -254,7 +255,7 @@ class BaseAgent(ABC):
         P0 policy: per-agent defaults to avoid duplicate notifications.
         """
 
-        if self.name in ("daily_report", "premarket_outlook", "morning_report"):
+        if self.name in ("daily_report", "premarket_outlook", "morning_report", "weekly_report"):
             default = 12 * 60
         # Intraday uses its own per-stock throttle.
         elif self.name == "intraday_monitor":

@@ -6,6 +6,7 @@ from typing import Callable
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from src.modules.automation.base import BaseAgent, AgentContext
+from src.modules.automation.agent_catalog import GLOBAL_AGENT_NAMES
 from src.platform.ai.auto_policy import is_ai_auto_enabled
 from src.platform.ai.errors import diagnostic_ai_error_message
 from src.platform.marketdata.collectors.kline_collector import kline_source
@@ -81,13 +82,15 @@ class AgentScheduler:
 
         # Registered scopes are known before context construction. Closed markets
         # must not create model clients, perform collection, or emit failed runs.
+        is_global = agent_name in GLOBAL_AGENT_NAMES
+        uses_ai = getattr(agent, "uses_ai", True) is not False
         premarket_at = datetime.now(timezone.utc) if agent_name == "premarket_outlook" else None
-        if stock_keys is not None and not any(market_allowed(agent_name, market, premarket_at) for market, _symbol in stock_keys):
+        if not is_global and stock_keys is not None and not any(market_allowed(agent_name, market, premarket_at) for market, _symbol in stock_keys):
             logger.debug("[调度] %s 关联市场不满足交易日/时段，跳过", agent_name)
             return
 
-        # 自动 AI 总开关:关闭时跳过所有定时执行;手动触发不经过本方法。
-        if not is_ai_auto_enabled():
+        # 自动 AI 总开关:关闭时跳过所有定时执行;纯数据 Agent 不产生 AI 费用,不受此限。
+        if uses_ai and not is_ai_auto_enabled():
             logger.debug("[调度] 自动 AI 未开启，跳过 %s 的定时执行", agent_name)
             return
 
@@ -107,22 +110,27 @@ class AgentScheduler:
                 # 每次执行时动态构建 context（获取最新配置）
                 context = (self.context_builder(agent_name, stock_agent_id)
                            if stock_agent_id is not None else self.context_builder(agent_name))
-                targets = list(context.watchlist)
-                if stock_keys is not None:
-                    keys = set(stock_keys)
-                    targets = [stock for stock in targets if (stock.market, stock.symbol) in keys]
-                eligible = [stock for stock in targets if market_allowed(agent_name, stock.market, premarket_at)]
-                if not eligible:
-                    logger.debug("[调度] %s 无符合交易日/时段的关联股票，跳过", agent_name)
-                    return
-                context = scoped_context(context, eligible)
-                if premarket_at is not None:
-                    context._scheduled_premarket_openings = {
-                        market: exchange_session_boundary(market, premarket_at, next_open=True)
-                        for market in {stock.market for stock in eligible}
-                    }
+                if is_global:
+                    # 全局/组合级 Agent 不依赖自选股绑定与市场时段。
+                    targets: list = []
+                    eligible: list = []
+                else:
+                    targets = list(context.watchlist)
+                    if stock_keys is not None:
+                        keys = set(stock_keys)
+                        targets = [stock for stock in targets if (stock.market, stock.symbol) in keys]
+                    eligible = [stock for stock in targets if market_allowed(agent_name, stock.market, premarket_at)]
+                    if not eligible:
+                        logger.debug("[调度] %s 无符合交易日/时段的关联股票，跳过", agent_name)
+                        return
+                    context = scoped_context(context, eligible)
+                    if premarket_at is not None:
+                        context._scheduled_premarket_openings = {
+                            market: exchange_session_boundary(market, premarket_at, next_open=True)
+                            for market in {stock.market for stock in eligible}
+                        }
                 logger.info(f"[调度] 开始执行 Agent: {agent.display_name}")
-                mode = self.execution_modes.get(agent_name, "batch")
+                mode = "batch" if is_global else self.execution_modes.get(agent_name, "batch")
                 if mode == "single" and hasattr(agent, "run_single"):
                     processed = 0
                     skipped = len(targets) - len(eligible)
