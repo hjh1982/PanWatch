@@ -116,11 +116,12 @@ EXPECTED_READ_TOOLS = {
     "get_northbound_flow", "search_stocks", "get_market_status", "get_stock_fundamentals",
     "get_monitoring_health", "get_notification_channels", "list_analysis_reports",
     "get_analysis_report", "list_accounts", "list_positions", "list_price_alerts",
+    "search_bigv_posts", "get_bigv_framework",
 }
 
 
 def test_tools_list_discovery(client_and_session):
-    """tools/list 暴露 19 个只读工具，含 inputSchema 与 readOnlyHint annotations"""
+    """tools/list 暴露 21 个只读工具，含 inputSchema 与 readOnlyHint annotations"""
     client, _ = client_and_session
     token = _create_pat(client)
     r = client.post("/mcp", json=_rpc("tools/list"), headers={"Authorization": f"Bearer {token}"})

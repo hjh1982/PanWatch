@@ -50,6 +50,7 @@ from src.platform.language import resolve_report_language
 
 from .tool_metadata import localized_input_schema, localized_tool_presentation
 from .context_tools import register_context_tools
+from .bigv_tools import register_bigv_tools
 from .watch_request import inspect_watch_request, original_user_text, alert_capability_error, condition_summary
 
 
@@ -1454,4 +1455,5 @@ def build_panwatch_tool_registry(session: Session) -> ToolRegistry:
     ):
         registry.set_exposure(name, ToolExposure.DEFERRED)
     register_context_tools(registry, db_bind, tool_spec)
+    register_bigv_tools(registry, tool_spec)
     return registry

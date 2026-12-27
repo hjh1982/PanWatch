@@ -259,6 +259,8 @@ PANWATCH_TOOL_DESCRIPTORS += tuple(
         ("get_research_history", "查询历史研究", "读取上次研究观点、报告、快照和数据时间", ["上次", "历史", "之前", "研究", "建议"], "investment_research"),
         ("get_stock_events", "查询公告事件", "读取 CN 公告事件、来源与发布时间", ["公告", "事件", "财报"], "market_data"),
         ("get_event_details", "读取公告全文", "核验公告编号并读取原始全文", ["公告全文", "公告内容", "解读公告", "这条公告"], "market_data"),
+        ("search_bigv_posts", "检索大V语料", "检索雪球大V历史发言片段，归纳投资方法论与思维框架", ["大V", "雪球", "山行", "单缥烟", "超级鹿鼎公", "管我财", "投资框架", "方法论", "估值", "心态", "bigv"], "investment_research"),
+        ("get_bigv_framework", "读取大V投资框架", "读取已生成的大V投资框架摘要与可用大V列表", ["大V", "投资框架", "方法论", "估值原则", "仓位管理", "bigv"], "investment_research"),
     )
 )
 

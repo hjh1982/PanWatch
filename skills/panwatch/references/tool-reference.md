@@ -23,6 +23,8 @@ Endpoint: `POST <your-panwatch-origin>/mcp` with `Authorization: Bearer pwmcp_<t
 
 ### Saved AI Research & Monitoring
 - `get_stock_suggestions`: Latest AI suggestions and recent analysis excerpt for one symbol.
+- `search_bigv_posts`: Search historical Xueqiu BigV posts (`question?`, `uids?`, `stock?`, `top_k?`) for methodology excerpts with author, date and `post_id`; context only, not trading advice.
+- `get_bigv_framework`: Read generated BigV investment framework summaries (`uid?` accepts a UID or author name; ungenerated frameworks return a hint); omit `uid` to list available authors.
 - `list_analysis_reports`: Discover saved reports (`tradingagents`, `daily_report`, `premarket_outlook`, etc.) with metadata and excerpts.
 - `get_analysis_report`: Read bounded full text of a saved report (credential patterns automatically redacted).
 - `list_price_alerts`: List configured price alert rules with filters.

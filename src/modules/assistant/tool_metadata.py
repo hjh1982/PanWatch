@@ -14,6 +14,8 @@ TOOL_PRESENTATIONS_EN: dict[str, tuple[str, str]] = {
     "get_research_history": ("Get research history", "Read market-scoped historical suggestions, reports and snapshots with dates and expiry."),
     "get_stock_events": ("Get stock events", "Read CN announcements with source links, publication dates and IDs; HK/US regulatory filings are not covered."),
     "get_event_details": ("Read announcement", "Verify an event ID against its instrument, then read original text; disclose unavailable content."),
+    "search_bigv_posts": ("Search BigV corpus", "Search historical Xueqiu BigV posts for methodology excerpts with author, date and post_id; context only, not trading advice."),
+    "get_bigv_framework": ("Get BigV framework", "Read generated BigV investment framework summaries by UID or author name; omit uid to list available authors."),
     "get_portfolio": ("Get portfolio", "Read live and paper-trading positions, allocation, and a portfolio summary."),
     "get_stock_quote": ("Get live quote", "Read the latest price, change, and intraday quote data for a stock."),
     "find_research_candidates": ("Find research candidates", "Find stocks and opportunity signals worth further research from the market and portfolio."),
@@ -56,6 +58,11 @@ INPUT_DESCRIPTIONS_EN: dict[str, str] = {
     "repeat_mode": "Whether the alert triggers once or repeatedly.",
     "market_hours_mode": "Whether the alert runs only during market hours.",
     "expire_at": "ISO-8601 expiry time; use null to clear it.",
+    "question": "Question or topic to search in the BigV corpus.",
+    "uids": "Optional list of BigV UIDs or author names to filter; omit to search all enabled authors.",
+    "stock": "Optional stock name for logic-chain retrieval.",
+    "top_k": "Number of excerpts to return (1-12).",
+    "uid": "Optional BigV UID or author name; omit to list available authors.",
 }
 
 

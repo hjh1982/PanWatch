@@ -258,6 +258,66 @@ async def list_price_alerts(db: Session, args: dict) -> dict:
     return {"_summary": f"共找到 {len(items)} 条价格提醒规则。", "count": len(items), "items": items}
 
 
+async def search_bigv_posts(_db: Session, args: dict) -> dict:
+    from src.modules.research.bigv import service as bigv_service
+
+    question = str(args.get("question") or "").strip()
+    stock = str(args.get("stock") or "").strip()
+    if not question and not stock:
+        raise McpToolError("请提供 question 或 stock")
+    top_k = _bounded_int(args.get("top_k"), "top_k", 8, 1, 12)
+    uids = args.get("uids")
+    if isinstance(uids, str):
+        uids = [item.strip() for item in uids.split(",") if item.strip()]
+    elif isinstance(uids, list):
+        uids = [str(item).strip() for item in uids if str(item).strip()]
+    elif uids is not None:
+        raise McpToolError("uids 必须是 UID 字符串或字符串数组")
+    try:
+        data = await asyncio.to_thread(
+            bigv_service.search_posts,
+            question,
+            uids=uids or None,
+            top_k=top_k,
+            stock=stock or None,
+        )
+    except ValueError as exc:
+        raise McpToolError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise McpToolError("大V语料索引尚未构建，请先在 PanWatch 数据目录运行导入脚本") from exc
+    return {
+        "_summary": f"检索到 {data['count']} 段大V历史发言片段（仅方法论参考，不构成买卖建议；引用需带作者、日期和 post_id）。",
+        **data,
+    }
+
+
+async def get_bigv_framework(_db: Session, args: dict) -> dict:
+    from src.modules.research.bigv import service as bigv_service
+
+    uid = args.get("uid")
+    if uid is not None and not isinstance(uid, str):
+        raise McpToolError("uid 必须是字符串")
+    try:
+        data = await asyncio.to_thread(bigv_service.get_framework, uid)
+    except ValueError as exc:
+        raise McpToolError(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise McpToolError(str(exc)) from exc
+    if uid is None or not uid.strip():
+        authors = data["authors"]
+        return {"_summary": f"可用大V {len(authors)} 位。", **data}
+    if not data.get("has_framework", True):
+        return {
+            "_summary": data.get("message")
+            or f"尚未生成 {data['author_name']}({data['uid']}) 的投资框架摘要，可先用 search_bigv_posts 检索其历史发言。",
+            **data,
+        }
+    return {
+        "_summary": f"已读取 {data['author_name']}({data['uid']}) 的投资框架摘要（历史归纳，仅作方法论参考）。",
+        **data,
+    }
+
+
 _READ_HINT = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 _EXT_HINT = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}
 
@@ -272,4 +332,6 @@ DOMAIN_READ_TOOLS = (
     (list_accounts, "列出实盘交易账户列表（ID、名称、可用资金、启用状态、持仓条数）。", {"include_disabled": {"type": "boolean", "default": False}}, [], {"title": "List Accounts", **_READ_HINT}),
     (list_positions, "结构化列出实盘和/或模拟盘持仓，支持按账户、市场、代码过滤。", {"scope": {"type": "string", "enum": ["live", "paper", "all"], "default": "all"}, "account_id": {"type": "integer", "minimum": 1}, "market": _MARKET_PROP, "symbol": _SYMBOL_PROP}, [], {"title": "List Positions", **_READ_HINT}),
     (list_price_alerts, "列出已配置的价格提醒规则，支持按标的、市场、启停过滤。", {"symbol": _SYMBOL_PROP, "market": _MARKET_PROP, "enabled": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20}}, [], {"title": "List Price Alerts", **_READ_HINT}),
+    (search_bigv_posts, "检索雪球大V历史发言片段（方法论/思维框架参考，不构成买卖建议；返回作者、日期与 post_id）。uids 可传 UID 或名称。", {"question": {"type": "string"}, "uids": {"type": "array", "items": {"type": "string"}}, "stock": {"type": "string"}, "top_k": {"type": "integer", "minimum": 1, "maximum": 12, "default": 8}}, [], {"title": "Search BigV Posts", **_READ_HINT}),
+    (get_bigv_framework, "读取已生成的大V投资框架摘要；uid 可传 UID 或名称，未生成时返回提示；不传 uid 时列出可用大V及是否已生成。", {"uid": {"type": "string", "description": "大V UID 或名称（如 山行）；不传则列出可用大V"}}, [], {"title": "Get BigV Framework", **_READ_HINT}),
 )
