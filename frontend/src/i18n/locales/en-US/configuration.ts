@@ -735,7 +735,7 @@ export const configuration = {
       sectorDividendYield: 'Sector dividend yield',
       dividendWatch: 'Dividend yield monitor',
       usCompare: 'U.S. returns comparison',
-      aluminum: 'Spot & inventory',
+      aluminum: 'Aluminum',
       aluminumInventory: 'Aluminum ingot inventory',
       goldReserves: 'Gold reserves',
       scfi: 'Container freight rate SCFI',

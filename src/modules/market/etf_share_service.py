@@ -272,7 +272,7 @@ GROUPS: tuple[GroupDef, ...] = (
     ),
     GroupDef(
         id="aluminum",
-        label="电解铝·氧化铝·铝锭库存",
+        label="电解铝",
         category="aluminum",
         accent="#f97316",
     ),

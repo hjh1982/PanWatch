@@ -1620,7 +1620,7 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    const entries = screen.getAllByRole('button', { name: '现货与库存' })
+    const entries = screen.getAllByRole('button', { name: '电解铝' })
     await user.click(entries[0])
 
     expect(
@@ -1689,12 +1689,14 @@ describe('ETF share tracker page', () => {
     ).toBeTruthy()
   })
 
-  it('hides the separate aluminum inventory tab', async () => {
+  it('hides the separate aluminum inventory tab and parent category label', async () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    expect(screen.getAllByRole('button', { name: '现货与库存' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: '电解铝' }).length).toBeGreaterThan(0)
     expect(screen.queryAllByRole('button', { name: '铝锭库存' })).toHaveLength(0)
+    // 桌面侧栏与移动端胶囊各一个入口，不再有父级「电解铝」分类标题
+    expect(screen.getAllByText('电解铝')).toHaveLength(2)
   })
 
   it('renders the Three Gorges reservoir dashboard', async () => {

@@ -732,7 +732,7 @@ export const configuration = {
       sectorDividendYield: '行业股息率',
       dividendWatch: '股息率监控',
       usCompare: '美股收益对比',
-      aluminum: '现货与库存',
+      aluminum: '电解铝',
       aluminumInventory: '铝锭库存',
       goldReserves: '黄金储备',
       scfi: '集运运价 SCFI',

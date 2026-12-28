@@ -8944,9 +8944,11 @@ function EtfSharesPage() {
         <aside className="card hidden h-fit p-2 lg:block">
           {categories.map((category) => (
             <div key={category.id}>
-              <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
-                {categoryLabel(category.id)}
-              </div>
+              {category.id !== 'aluminum' && (
+                <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
+                  {categoryLabel(category.id)}
+                </div>
+              )}
               {category.items.map((group) => (
                 <GroupNavItem
                   key={group.id}
@@ -8965,9 +8967,11 @@ function EtfSharesPage() {
           <div className="space-y-2 lg:hidden">
             {categories.map((category) => (
               <div key={category.id}>
-                <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
-                  {categoryLabel(category.id)}
-                </div>
+                {category.id !== 'aluminum' && (
+                  <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
+                    {categoryLabel(category.id)}
+                  </div>
+                )}
                 <div className="-mx-1 flex gap-1.5 overflow-x-auto scrollbar-none px-1">
                   {category.items.map((group) => (
                     <button
