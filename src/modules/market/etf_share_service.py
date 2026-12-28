@@ -239,6 +239,7 @@ GROUPS: tuple[GroupDef, ...] = (
         label="全球主要煤炭价格",
         category="coal",
         accent="#1d4ed8",
+        visible=False,
     ),
     GroupDef(
         id="autoSales",

@@ -147,14 +147,6 @@ const catalog = {
       funds: [],
     },
     {
-      id: 'globalCoal',
-      label: '全球主要煤炭价格',
-      category: 'coal',
-      available: true,
-      accent: '#1d4ed8',
-      funds: [],
-    },
-    {
       id: 'autoSales',
       label: '中国乘用车产销',
       category: 'other',
@@ -532,82 +524,6 @@ const threeGorgesCurve = {
     inflow: [11800, 11800, 10900],
     outflow: [9160, 9160, 13400],
   },
-  coverage: { trading_days: 3, target: 3, complete: true },
-}
-
-const globalCoalCurve = {
-  group: 'globalCoal',
-  group_label: '全球主要煤炭价格',
-  scope: 'ICE 纽卡斯尔/鹿特丹动力煤 · 大商所焦煤主连',
-  as_of: '2026-10-23',
-  dates: ['2026-10-21', '2026-10-22', '2026-10-23'],
-  metrics: [
-    {
-      id: 'newcastle',
-      label: 'ICE-Newcastle 煤',
-      unit: '美元/吨',
-      axis: 'left',
-      latest: 154.45,
-      latest_date: '2026-10-23',
-      delta: 2,
-      delta_pct: 1.3119,
-    },
-    {
-      id: 'rotterdam',
-      label: 'ICE-Rotterdam 煤',
-      unit: '美元/吨',
-      axis: 'left',
-      latest: 147.1,
-      latest_date: '2026-10-20',
-      delta: 0.7,
-      delta_pct: 0.4781,
-    },
-    {
-      id: 'coking_coal',
-      label: '中国-焦煤期货',
-      unit: '元/吨',
-      axis: 'right',
-      latest: 1427.5,
-      latest_date: '2026-10-23',
-      delta: 7,
-      delta_pct: 0.4928,
-    },
-  ],
-  series: {
-    newcastle: [150.1, 152.45, 154.45],
-    rotterdam: [145.0, 146.4, 147.1],
-    coking_coal: [1410, 1420.5, 1427.5],
-  },
-  axes: {
-    left: { label: 'ICE 动力煤', unit: '美元/吨' },
-    right: { label: '焦煤期货', unit: '元/吨' },
-  },
-  sources: [
-    {
-      id: 'newcastle',
-      name: '东方财富 · ICE 纽卡斯尔动力煤连续',
-      url: 'https://quote.eastmoney.com/globalfuture/NCF00Y.html',
-      cadence: '日线',
-      start: '2026-08-25',
-      latest: '2026-10-23',
-    },
-    {
-      id: 'rotterdam',
-      name: '钜亨网 · ICE API2 鹿特丹动力煤连续',
-      url: 'https://www.cnyes.com/futures/Javachart/IMACON.html',
-      cadence: '日线',
-      start: '2025-08-05',
-      latest: '2026-10-20',
-    },
-    {
-      id: 'coking_coal',
-      name: '新浪财经 · 大商所焦煤主连',
-      url: 'https://finance.sina.com.cn/futures/quotes/JM0.shtml',
-      cadence: '日线',
-      start: '2013-03-22',
-      latest: '2026-10-23',
-    },
-  ],
   coverage: { trading_days: 3, target: 3, complete: true },
 }
 
@@ -1190,9 +1106,6 @@ beforeEach(() => {
     if (path.includes('/curve?group=threeGorges')) {
       return Promise.resolve(threeGorgesCurve)
     }
-    if (path.includes('/curve?group=globalCoal')) {
-      return Promise.resolve(globalCoalCurve)
-    }
     if (path.includes('/curve?group=autoSales')) {
       return Promise.resolve(autoSalesCurve)
     }
@@ -1491,16 +1404,79 @@ describe('ETF share tracker page', () => {
     expect(screen.getByText('-0.30 pp/日')).toBeTruthy()
   })
 
+  it('merges all coal tabs into a single coal page', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    // 单一「煤炭」入口，原煤炭子页签不再单独出现，父级「煤炭」分类标题也已隐藏
+    expect(screen.getAllByRole('button', { name: '煤炭' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('煤炭')).toHaveLength(2)
+    for (const label of [
+      '煤炭价格',
+      '喷吹煤价格',
+      '动力煤月度长协价',
+      '全球主要煤炭价格',
+    ]) {
+      expect(screen.queryAllByRole('button', { name: label })).toHaveLength(0)
+    }
+
+    await user.click(screen.getAllByRole('button', { name: '煤炭' })[0])
+
+    expect(await screen.findByRole('heading', { name: '煤炭' })).toBeTruthy()
+    const sections = [
+      await screen.findByRole('heading', { name: '煤炭价格' }),
+      screen.getByRole('heading', { name: '动力煤月度长协价' }),
+    ]
+    for (let index = 0; index < sections.length - 1; index += 1) {
+      expect(
+        sections[index].compareDocumentPosition(sections[index + 1]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+    for (const id of [
+      'coalPrice',
+      'coalPci',
+      'coalLtc',
+      'coalMonthly',
+      'coalPowerProfit',
+    ]) {
+      expect(
+        vi.mocked(fetchAPI).mock.calls.some((call) =>
+          String(call[0]).includes(`/curve?group=${id}&days=90`),
+        ),
+      ).toBe(true)
+    }
+    expect(
+      vi.mocked(fetchAPI).mock.calls.some((call) =>
+        String(call[0]).includes('/curve?group=coalPrice&days=90&full=1'),
+      ),
+    ).toBe(true)
+    expect(
+      vi.mocked(fetchAPI).mock.calls.some((call) =>
+        String(call[0]).includes('/curve?group=coalLtc&days=90&full=1'),
+      ),
+    ).toBe(true)
+    // 已下线的全球煤价不再请求、不再展示
+    expect(
+      vi.mocked(fetchAPI).mock.calls.some((call) =>
+        String(call[0]).includes('group=globalCoal'),
+      ),
+    ).toBe(false)
+    expect(screen.queryByRole('heading', { name: '全球主要煤炭价格' })).toBeNull()
+  })
+
   it('renders the CCI coal price dashboard', async () => {
     const user = userEvent.setup()
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    const entries = screen.getAllByRole('button', { name: '煤炭价格' })
+    const entries = screen.getAllByRole('button', { name: '煤炭' })
     await user.click(entries[0])
 
+    expect(await screen.findByRole('heading', { name: '煤炭' })).toBeTruthy()
     expect(
-      await screen.findByRole('heading', { name: '煤炭价格 · CCI5500' }),
+      await screen.findByRole('heading', { name: '煤炭价格' }),
     ).toBeTruthy()
     expect(screen.getByText('现货')).toBeTruthy()
     expect(screen.getAllByText('CCI5500 现货').length).toBeGreaterThan(0)
@@ -1535,7 +1511,7 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '煤炭价格' })[0])
+    await user.click(screen.getAllByRole('button', { name: '煤炭' })[0])
 
     expect(await screen.findByRole('heading', { name: '数据维护' })).toBeTruthy()
     expect(screen.getByText('共 5 条')).toBeTruthy()
@@ -1587,7 +1563,7 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '煤炭价格' })[0])
+    await user.click(screen.getAllByRole('button', { name: '煤炭' })[0])
     const editButtons = await screen.findAllByRole('button', { name: '编辑' })
     await user.click(editButtons[0])
 
@@ -1619,7 +1595,7 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '煤炭价格' })[0])
+    await user.click(screen.getAllByRole('button', { name: '煤炭' })[0])
     await screen.findByRole('heading', { name: '数据维护' })
     await user.click(screen.getByRole('button', { name: /新增数据/ }))
 
@@ -1761,62 +1737,13 @@ describe('ETF share tracker page', () => {
     ).toBe(true)
   })
 
-  it('renders the global coal price dual-axis dashboard', async () => {
-    const user = userEvent.setup()
-    render(<EtfSharesPage />)
-    await screen.findAllByText('沪深300ETF华泰柏瑞')
-
-    const entries = screen.getAllByRole('button', { name: '全球主要煤炭价格' })
-    await user.click(entries[0])
-
-    expect(
-      await screen.findByRole('heading', { name: '全球主要煤炭价格' }),
-    ).toBeTruthy()
-    expect(screen.getByText('ICE · 大商所')).toBeTruthy()
-    for (const label of [
-      'ICE-Newcastle 煤',
-      'ICE-Rotterdam 煤',
-      '中国-焦煤期货',
-    ]) {
-      expect(screen.getAllByText(label).length).toBeGreaterThan(0)
-    }
-    expect(screen.getAllByText('154.45').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('147.10').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('1427.50').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('美元/吨').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('元/吨').length).toBeGreaterThan(0)
-    expect(screen.getByText('ICE-Newcastle 煤 (L)')).toBeTruthy()
-    expect(screen.getByText('ICE-Rotterdam 煤 (L)')).toBeTruthy()
-    expect(screen.getByText('中国-焦煤期货 (R)')).toBeTruthy()
-    expect(
-      screen.getByRole('img', { name: '煤炭价格走势（双轴）' }),
-    ).toBeTruthy()
-    expect(screen.getByText(/数据更新：2026-10-23/)).toBeTruthy()
-    expect(screen.getByText(/（共 3 个交易日）/)).toBeTruthy()
-    expect(
-      screen.getByRole('combobox', { name: '近 90 个交易日' }),
-    ).toBeTruthy()
-    expect(screen.getByText(/东方财富 · ICE 纽卡斯尔动力煤连续/)).toBeTruthy()
-    expect(screen.getByText(/钜亨网 · ICE API2 鹿特丹动力煤连续/)).toBeTruthy()
-    expect(screen.getByText(/新浪财经 · 大商所焦煤主连/)).toBeTruthy()
-    expect(screen.getAllByText(/2026-08-25 起/).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('heading', { name: '每日份额变化量' })).toBeNull()
-    expect(
-      vi
-        .mocked(fetchAPI)
-        .mock.calls.some((call) =>
-          String(call[0]).endsWith('group=globalCoal&days=90'),
-        ),
-    ).toBe(true)
-  })
-
   it('renders the thermal coal long-term contract price with this year and last year overlaid', async () => {
     const user = userEvent.setup()
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
     await user.click(
-      screen.getAllByRole('button', { name: '动力煤月度长协价' })[0],
+      screen.getAllByRole('button', { name: '煤炭' })[0],
     )
 
     expect(
@@ -1839,8 +1766,8 @@ describe('ETF share tracker page', () => {
     expect(screen.getByText('5500 大卡（元/吨）')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'CCTD 中国煤炭市场网' })).toBeTruthy()
     expect(
-      screen.queryByRole('combobox', { name: '近 90 个交易日' }),
-    ).toBeNull()
+      screen.getByRole('combobox', { name: '近 90 个交易日' }),
+    ).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: '5000 大卡' }))
 
@@ -2394,8 +2321,15 @@ describe('ETF share tracker page', () => {
       vi
         .mocked(fetchAPI)
         .mock.calls.some((call) =>
-          String(call[0]).includes('/refresh?group=globalCoal'),
+          String(call[0]).includes('/refresh?group=coalPrice'),
         ),
     ).toBe(true)
+    expect(
+      vi
+        .mocked(fetchAPI)
+        .mock.calls.some((call) =>
+          String(call[0]).includes('/refresh?group=globalCoal'),
+        ),
+    ).toBe(false)
   })
 })

@@ -506,6 +506,7 @@ const GROUP_LABEL_KEYS = {
   nonferrous: 'etfShares.groups.nonferrous',
   margin: 'etfShares.groups.margin',
   broadEtf: 'etfShares.groups.broadEtf',
+  coal: 'etfShares.groups.coal',
   coalPrice: 'etfShares.groups.coalPrice',
   coalLtc: 'etfShares.groups.coalLtc',
   coalMonthly: 'etfShares.groups.coalMonthly',
@@ -558,9 +559,29 @@ const INDEX_ETF_HIDDEN_IDS = new Set<string>([
   US_COMPARE_GROUP_ID,
   ...INDEX_ETF_MEMBER_IDS,
 ])
+// 煤炭分类下的分组合并为单一「煤炭」标签页；「全球主要煤炭价格」已下线。
+const COAL_GROUP_ID = 'coal'
+const COAL_MEMBER_IDS = [
+  'coalPrice',
+  'coalPci',
+  'coalLtc',
+  'coalMonthly',
+  'coalPowerProfit',
+] as const
+const COAL_HIDDEN_IDS = new Set<string>([...COAL_MEMBER_IDS])
+const REMOVED_GROUP_IDS = new Set<string>(['globalCoal'])
+const COAL_SECTION_BADGE_KEYS = {
+  coalPrice: 'etfShares.coal.badge',
+  coalPci: 'etfShares.coalPci.badge',
+  coalLtc: 'etfShares.coalLtc.badge',
+  coalMonthly: 'etfShares.coalMonthly.badge',
+  coalPowerProfit: 'etfShares.coalPowerProfit.badge',
+} as const
 const HIDDEN_GROUP_IDS = new Set<string>([
   MERGED_INVENTORY_GROUP_ID,
   ...INDEX_ETF_HIDDEN_IDS,
+  ...COAL_HIDDEN_IDS,
+  ...REMOVED_GROUP_IDS,
 ])
 const SHARE_GROUP_BADGE_KEYS = {
   sz50: 'etfShares.sz50.badge',
@@ -8440,6 +8461,9 @@ function EtfSharesPage() {
   const [mergedCurves, setMergedCurves] = useState<Record<string, ShareCurvePayload> | null>(
     null,
   )
+  const [mergedMetrics, setMergedMetrics] = useState<Record<string, MetricsPayload> | null>(
+    null,
+  )
   const [loading, setLoading] = useState(true)
   const [filling, setFilling] = useState(false)
   const [hiddenCodes, setHiddenCodes] = useState<string[]>([])
@@ -8488,7 +8512,9 @@ function EtfSharesPage() {
         setGroupId(
           INDEX_ETF_HIDDEN_IDS.has(data.default_group)
             ? INDEX_ETF_GROUP_ID
-            : data.default_group,
+            : COAL_HIDDEN_IDS.has(data.default_group)
+              ? COAL_GROUP_ID
+              : data.default_group,
         )
         setDays(data.default_days)
       })
@@ -8518,6 +8544,7 @@ function EtfSharesPage() {
       setCurve(null)
       setInventoryCurve(null)
       setMergedCurves(null)
+      setMergedMetrics(null)
       setFocusedCode(null)
       return
     }
@@ -8527,10 +8554,31 @@ function EtfSharesPage() {
     setCurve(null)
     setInventoryCurve(null)
     setMergedCurves(null)
+    setMergedMetrics(null)
 
     const run = async (action: 'curve' | 'refresh') => {
       const full = FULL_HISTORY_GROUP_IDS.has(groupId)
       try {
+        if (groupId === COAL_GROUP_ID) {
+          const results = await Promise.all(
+            COAL_MEMBER_IDS.map((id) =>
+              action === 'refresh'
+                ? etfSharesApi.refresh(id, days, FULL_HISTORY_GROUP_IDS.has(id))
+                : etfSharesApi.curve(id, days, FULL_HISTORY_GROUP_IDS.has(id)),
+            ),
+          )
+          if (cancelled) return
+          const next: Record<string, MetricsPayload> = {}
+          COAL_MEMBER_IDS.forEach((id, index) => {
+            const payload = results[index]
+            if (isMetricsPayload(payload)) next[id] = payload
+          })
+          setMergedMetrics(next)
+          setLoading(false)
+          setFocusedCode(null)
+          setFilling(false)
+          return
+        }
         if (groupId === INDEX_ETF_GROUP_ID) {
           const [results] = await Promise.all([
             Promise.all(
@@ -8624,10 +8672,11 @@ function EtfSharesPage() {
   const groups = catalog?.groups ?? []
   const visibleGroups = (() => {
     const result: GroupMeta[] = []
-    let addedMerged = false
+    let addedIndexEtf = false
+    let addedCoal = false
     for (const group of groups) {
       if (INDEX_ETF_HIDDEN_IDS.has(group.id)) {
-        if (!addedMerged && group.id === 'hs300') {
+        if (!addedIndexEtf && group.id === 'hs300') {
           result.push({
             id: INDEX_ETF_GROUP_ID,
             label: t('etfShares.groups.indexEtf'),
@@ -8636,20 +8685,44 @@ function EtfSharesPage() {
             accent: group.accent,
             funds: [],
           })
-          addedMerged = true
+          addedIndexEtf = true
+        }
+        continue
+      }
+      if (COAL_HIDDEN_IDS.has(group.id)) {
+        if (!addedCoal && group.id === 'coalPrice') {
+          result.push({
+            id: COAL_GROUP_ID,
+            label: t('etfShares.groups.coal'),
+            category: 'coal',
+            available: true,
+            accent: group.accent,
+            funds: [],
+          })
+          addedCoal = true
         }
         continue
       }
       if (HIDDEN_GROUP_IDS.has(group.id)) continue
       result.push(group)
     }
-    if (!addedMerged) {
+    if (!addedIndexEtf) {
       result.unshift({
         id: INDEX_ETF_GROUP_ID,
         label: t('etfShares.groups.indexEtf'),
         category: 'broad',
         available: true,
         accent: '#e5484d',
+        funds: [],
+      })
+    }
+    if (!addedCoal) {
+      result.push({
+        id: COAL_GROUP_ID,
+        label: t('etfShares.groups.coal'),
+        category: 'coal',
+        available: true,
+        accent: '#f97316',
         funds: [],
       })
     }
@@ -8670,6 +8743,7 @@ function EtfSharesPage() {
   const isCoalPowerProfitGroup = activeGroup?.id === 'coalPowerProfit'
   const isAluminumGroup = activeGroup?.id === 'aluminum'
   const isIndexEtfGroup = activeGroup?.id === INDEX_ETF_GROUP_ID
+  const isCoalMergedGroup = activeGroup?.id === COAL_GROUP_ID
   const isThreeGorgesGroup = activeGroup?.id === 'threeGorges'
   const isGlobalCoalGroup = activeGroup?.id === 'globalCoal'
   const isCoalPciGroup = activeGroup?.id === 'coalPci'
@@ -8686,6 +8760,8 @@ function EtfSharesPage() {
   const isBroadEtfGroup = activeGroup?.id === 'broadEtf'
   const pageTitle = isIndexEtfGroup
     ? t('etfShares.indexEtf.title')
+    : isCoalMergedGroup
+      ? t('etfShares.coalMerged.title')
     : isBroadEtfGroup
     ? t('etfShares.broadEtf.title')
     : isSz50Group
@@ -8739,6 +8815,8 @@ function EtfSharesPage() {
                     : t('etfShares.title')
   const pageBadge = isIndexEtfGroup
     ? t('etfShares.indexEtf.badge')
+    : isCoalMergedGroup
+      ? t('etfShares.coalMerged.badge')
     : isBroadEtfGroup
     ? t('etfShares.broadEtf.badge')
     : isSz50Group
@@ -8792,6 +8870,8 @@ function EtfSharesPage() {
                     : t('etfShares.badge')
   const pageSubtitle = isIndexEtfGroup
     ? t('etfShares.indexEtf.subtitle')
+    : isCoalMergedGroup
+      ? t('etfShares.coalMerged.subtitle')
     : isBroadEtfGroup
     ? t('etfShares.broadEtf.subtitle')
     : isSz50Group
@@ -8853,6 +8933,8 @@ function EtfSharesPage() {
   const chartYUnit = t('etfShares.chart.yUnit')
   const loadingText = isIndexEtfGroup
     ? t('etfShares.indexEtf.loading')
+    : isCoalMergedGroup
+      ? t('etfShares.coalMerged.loading')
     : isBroadEtfGroup
     ? t('etfShares.broadEtf.loading')
     : isCoalLtcGroup
@@ -8896,6 +8978,8 @@ function EtfSharesPage() {
                     : t('etfShares.loading')
   const noDataText = isIndexEtfGroup
     ? t('etfShares.indexEtf.noData')
+    : isCoalMergedGroup
+      ? t('etfShares.coalMerged.noData')
     : isBroadEtfGroup
     ? t('etfShares.broadEtf.noData')
     : isCoalLtcGroup
@@ -9044,6 +9128,12 @@ function EtfSharesPage() {
             ),
             etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true),
           ])
+        } else if (group.id === COAL_GROUP_ID) {
+          await Promise.all(
+            COAL_MEMBER_IDS.map((id) =>
+              etfSharesApi.refresh(id, days, FULL_HISTORY_GROUP_IDS.has(id)),
+            ),
+          )
         } else if (group.id === 'broadEtf') {
           if (groupId === 'broadEtf') {
             setBroadEtfRefreshSignal((current) => current + 1)
@@ -9097,7 +9187,12 @@ function EtfSharesPage() {
         .filter((value): value is string => Boolean(value))
         .sort()
         .pop() ?? null
-    : curve?.as_of
+    : isCoalMergedGroup
+      ? COAL_MEMBER_IDS.map((id) => mergedMetrics?.[id]?.as_of)
+          .filter((value): value is string => Boolean(value))
+          .sort()
+          .pop() ?? null
+      : curve?.as_of
   const updatedLine = updatedAsOf
     ? t('etfShares.updatedAt', { date: updatedAsOf })
     : t('etfShares.updatedUnknown')
@@ -9105,10 +9200,16 @@ function EtfSharesPage() {
     ? INDEX_ETF_MEMBER_IDS.map((id) => mergedCurves?.[id]?.coverage).find(
         (coverage) => coverage && !coverage.complete,
       ) ?? null
-    : curve?.coverage ?? null
+    : isCoalMergedGroup
+      ? null
+      : curve?.coverage ?? null
   const updatedCount =
     isIndexEtfGroup && mergedCurves
       ? t('etfShares.indexEtf.updatedCount', { count: INDEX_ETF_MEMBER_IDS.length })
+      : isCoalMergedGroup && mergedMetrics
+        ? t('etfShares.coalMerged.updatedCount', {
+            count: Object.keys(mergedMetrics).length,
+          })
       : isDividendWatchGroup && watchPayload
       ? t('etfShares.dividendWatch.updatedCount', {
           count: watchPayload.rows.length,
@@ -9290,7 +9391,7 @@ function EtfSharesPage() {
         <aside className="card hidden h-fit p-2 lg:block">
           {categories.map((category) => (
             <div key={category.id}>
-              {category.id !== 'aluminum' && category.id !== 'broad' && (
+              {category.id !== 'aluminum' && category.id !== 'broad' && category.id !== 'coal' && (
                 <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                   {categoryLabel(category.id)}
                 </div>
@@ -9313,7 +9414,7 @@ function EtfSharesPage() {
           <div className="space-y-2 lg:hidden">
             {categories.map((category) => (
               <div key={category.id}>
-                {category.id !== 'aluminum' && category.id !== 'broad' && (
+                {category.id !== 'aluminum' && category.id !== 'broad' && category.id !== 'coal' && (
                   <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                     {categoryLabel(category.id)}
                   </div>
@@ -9391,6 +9492,43 @@ function EtfSharesPage() {
               <p className="px-1 text-[11px] text-muted-foreground/80">
                 {t('etfShares.caveat')}
               </p>
+            </div>
+          ) : isCoalMergedGroup && mergedMetrics ? (
+            <div className="space-y-8">
+              {COAL_MEMBER_IDS.map((id) => {
+                const payload = mergedMetrics[id]
+                if (!payload) return null
+                const labelKey = GROUP_LABEL_KEYS[id as keyof typeof GROUP_LABEL_KEYS]
+                const badgeKey = COAL_SECTION_BADGE_KEYS[id]
+                const accent = groups.find((group) => group.id === id)?.accent
+                return (
+                  <section key={id} className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2 px-1">
+                      <span
+                        className="h-4 w-1 rounded"
+                        style={{ backgroundColor: accent ?? '#f97316' }}
+                      />
+                      <h2 className="text-[15px] font-bold">
+                        {labelKey ? t(labelKey) : payload.group_label}
+                      </h2>
+                      <Badge variant="secondary">{t(badgeKey)}</Badge>
+                    </div>
+                    {id === 'coalPrice' ? (
+                      <CoalDashboard data={payload} onChanged={handleCoalChanged} />
+                    ) : id === 'coalPci' ? (
+                      <CoalPciDashboard data={payload} />
+                    ) : id === 'coalLtc' ? (
+                      <CoalLtcDashboard data={payload} />
+                    ) : id === 'coalMonthly' ? (
+                      <CoalMonthlyDashboard data={payload} />
+                    ) : id === 'coalPowerProfit' ? (
+                      <CoalPowerProfitDashboard data={payload} />
+                    ) : (
+                      <GlobalCoalDashboard data={payload} />
+                    )}
+                  </section>
+                )
+              })}
             </div>
           ) : isCoalGroup && metricsCurve ? (
             <CoalDashboard data={metricsCurve} onChanged={handleCoalChanged} />

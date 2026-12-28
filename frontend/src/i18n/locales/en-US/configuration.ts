@@ -723,6 +723,7 @@ export const configuration = {
       nonferrous: 'Nonferrous metals ETF',
       margin: 'Margin financing',
       broadEtf: 'National team monitor',
+      coal: 'Coal',
       coalPrice: 'Coal prices',
       coalLtc: 'Thermal coal LTC price',
       coalMonthly: 'Coal output & profit',
@@ -858,6 +859,14 @@ export const configuration = {
           },
         },
       },
+    },
+    coalMerged: {
+      title: 'Coal',
+      badge: 'Spot · LTC · Monthly · Global',
+      subtitle: 'Thermal and PCI coal spot prices, long-term contract prices, output and industry profit, and global coal prices',
+      loading: 'Loading coal data…',
+      noData: 'The data source returned no coal data. Refresh and try again.',
+      updatedCount: ' ({{count}} groups)',
     },
     coal: {
       title: 'Coal prices · CCI5500',

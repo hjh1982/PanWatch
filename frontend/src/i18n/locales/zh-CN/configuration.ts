@@ -720,6 +720,7 @@ export const configuration = {
       nonferrous: '有色 ETF',
       margin: '融资融券',
       broadEtf: '国家队监测',
+      coal: '煤炭',
       coalPrice: '煤炭价格',
       coalLtc: '动力煤月度长协价',
       coalMonthly: '煤炭产量·吨煤利润',
@@ -855,6 +856,14 @@ export const configuration = {
           },
         },
       },
+    },
+    coalMerged: {
+      title: '煤炭',
+      badge: '现货 · 长协 · 月度 · 全球',
+      subtitle: '煤炭现货与喷吹煤价格、长协价、产量与行业利润、全球主要煤价',
+      loading: '正在读取煤炭数据…',
+      noData: '数据源暂时没有返回煤炭数据，请稍后刷新。',
+      updatedCount: '（共 {{count}} 个分组）',
     },
     coal: {
       title: '煤炭价格 · CCI5500',

@@ -128,13 +128,10 @@ def test_全部序列缺失时payload为空但不报错():
     assert all(source["start"] is None for source in payload["sources"])
 
 
-def test_目录包含全球煤炭分组():
+def test_目录不再包含全球煤炭分组():
     catalog = catalog_payload()
-    group = next(item for item in catalog["groups"] if item["id"] == "globalCoal")
 
-    assert group["label"] == "全球主要煤炭价格"
-    assert group["category"] == "coal"
-    assert group["available"] is True
+    assert all(item["id"] != "globalCoal" for item in catalog["groups"])
 
 
 def test_曲线接口分发到全球煤炭服务(monkeypatch):

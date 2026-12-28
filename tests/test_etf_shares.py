@@ -304,7 +304,6 @@ def test_目录返回完整页签结构():
         "coalLtc",
         "coalMonthly",
         "coalPowerProfit",
-        "globalCoal",
         "coalPci",
         "autoSales",
         "usM2Gold",
@@ -386,8 +385,7 @@ def test_目录返回完整页签结构():
     assert groups["coalPowerProfit"]["available"] is True
     assert groups["coalPowerProfit"]["category"] == "coal"
     assert groups["coalPowerProfit"]["funds"] == []
-    assert groups["globalCoal"]["available"] is True
-    assert groups["globalCoal"]["category"] == "coal"
+    assert "globalCoal" not in groups
     assert groups["autoSales"]["available"] is True
     assert groups["autoSales"]["category"] == "other"
     assert groups["autoSales"]["funds"] == []
@@ -445,7 +443,6 @@ def test_目录接口可由前端直接调用():
         "coalLtc",
         "coalMonthly",
         "coalPowerProfit",
-        "globalCoal",
         "autoSales",
         "usM2Gold",
         "dividendYield",
