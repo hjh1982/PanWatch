@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Database, LineChart, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
@@ -537,8 +538,10 @@ const FULL_HISTORY_GROUP_IDS = new Set([
   'coalLtc',
   'coalMonthly',
   'coalPowerProfit',
-  'aluminumInventory',
 ])
+// 电解铝 · 氧化铝与铝锭库存合并为同一标签页，铝锭库存不再单独出现在目录中。
+const MERGED_INVENTORY_GROUP_ID = 'aluminumInventory'
+const HIDDEN_GROUP_IDS = new Set([MERGED_INVENTORY_GROUP_ID])
 
 interface ChartSeries {
   code: string
@@ -2918,7 +2921,7 @@ function DualAxisChart({
   )
 }
 
-function AluminumDashboard({ data }: { data: MetricsPayload }) {
+function AluminumDashboard({ data, children }: { data: MetricsPayload; children?: ReactNode }) {
   const { t } = useTranslation('configuration')
   const unit = t('etfShares.aluminum.unit')
   const a00Avg = data.series.a00_avg ?? []
@@ -2994,6 +2997,8 @@ function AluminumDashboard({ data }: { data: MetricsPayload }) {
           </div>
         </section>
       )}
+
+      {children}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="card overflow-hidden">
@@ -8192,6 +8197,7 @@ function EtfSharesPage() {
   const [groupId, setGroupId] = useState('margin')
   const [days, setDays] = useState(90)
   const [curve, setCurve] = useState<CurveResponse | null>(null)
+  const [inventoryCurve, setInventoryCurve] = useState<MetricsPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [filling, setFilling] = useState(false)
   const [hiddenCodes, setHiddenCodes] = useState<string[]>([])
@@ -8264,6 +8270,7 @@ function EtfSharesPage() {
       setLoading(false)
       setFilling(false)
       setCurve(null)
+      setInventoryCurve(null)
       setFocusedCode(null)
       return
     }
@@ -8271,10 +8278,28 @@ function EtfSharesPage() {
     setLoading(true)
     setFilling(false)
     setCurve(null)
+    setInventoryCurve(null)
 
     const run = async (action: 'curve' | 'refresh') => {
       const full = FULL_HISTORY_GROUP_IDS.has(groupId)
       try {
+        if (groupId === 'aluminum') {
+          const [priceData, inventoryData] = await Promise.all([
+            action === 'refresh'
+              ? etfSharesApi.refresh('aluminum', days, false)
+              : etfSharesApi.curve('aluminum', days, false),
+            action === 'refresh'
+              ? etfSharesApi.refresh(MERGED_INVENTORY_GROUP_ID, days, true)
+              : etfSharesApi.curve(MERGED_INVENTORY_GROUP_ID, days, true),
+          ])
+          if (cancelled) return
+          setCurve(priceData)
+          setInventoryCurve(isMetricsPayload(inventoryData) ? inventoryData : null)
+          setLoading(false)
+          setFocusedCode(null)
+          setFilling(false)
+          return
+        }
         const data =
           action === 'refresh'
             ? await etfSharesApi.refresh(groupId, days, full)
@@ -8314,7 +8339,8 @@ function EtfSharesPage() {
   }, [groupId, days, reloadToken, toast, t])
 
   const groups = catalog?.groups ?? []
-  const activeGroup = groups.find((group) => group.id === groupId) ?? null
+  const visibleGroups = groups.filter((group) => !HIDDEN_GROUP_IDS.has(group.id))
+  const activeGroup = visibleGroups.find((group) => group.id === groupId) ?? null
   const isHs300Group = activeGroup?.id === 'hs300'
   const isSz50Group = activeGroup?.id === 'sz50'
   const isZz500Group = activeGroup?.id === 'zz500'
@@ -8328,7 +8354,6 @@ function EtfSharesPage() {
   const isCoalMonthlyGroup = activeGroup?.id === 'coalMonthly'
   const isCoalPowerProfitGroup = activeGroup?.id === 'coalPowerProfit'
   const isAluminumGroup = activeGroup?.id === 'aluminum'
-  const isInventoryGroup = activeGroup?.id === 'aluminumInventory'
   const isThreeGorgesGroup = activeGroup?.id === 'threeGorges'
   const isGlobalCoalGroup = activeGroup?.id === 'globalCoal'
   const isCoalPciGroup = activeGroup?.id === 'coalPci'
@@ -8385,10 +8410,8 @@ function EtfSharesPage() {
                     ? t('etfShares.hydropower.title')
                 : isUsCompareGroup
                   ? t('etfShares.usCompare.title')
-                : isInventoryGroup
-              ? t('etfShares.aluminumInventory.title')
-              : isAluminumGroup
-                ? t('etfShares.aluminum.title')
+                : isAluminumGroup
+                  ? t('etfShares.aluminum.title')
                 : isThreeGorgesGroup
                   ? t('etfShares.threeGorges.title')
                   : isHogCycleGroup
@@ -8438,10 +8461,8 @@ function EtfSharesPage() {
                     ? t('etfShares.hydropower.badge')
                 : isUsCompareGroup
                   ? t('etfShares.usCompare.badge')
-                : isInventoryGroup
-              ? t('etfShares.aluminumInventory.badge')
-              : isAluminumGroup
-                ? t('etfShares.aluminum.badge')
+                : isAluminumGroup
+                  ? t('etfShares.aluminum.badge')
                 : isThreeGorgesGroup
                   ? t('etfShares.threeGorges.badge')
                   : isHogCycleGroup
@@ -8495,10 +8516,8 @@ function EtfSharesPage() {
                     ? t('etfShares.hydropower.subtitle')
                 : isUsCompareGroup
                   ? t('etfShares.usCompare.subtitle')
-                : isInventoryGroup
-              ? t('etfShares.aluminumInventory.subtitle')
-              : isAluminumGroup
-                ? t('etfShares.aluminum.subtitle')
+                : isAluminumGroup
+                  ? t('etfShares.aluminum.subtitle')
                 : isThreeGorgesGroup
                   ? t('etfShares.threeGorges.subtitle')
                   : isHogCycleGroup
@@ -8542,10 +8561,8 @@ function EtfSharesPage() {
                     ? t('etfShares.hydropower.loading')
                 : isUsCompareGroup
                   ? t('etfShares.usCompare.loading')
-                : isInventoryGroup
-              ? t('etfShares.aluminumInventory.loading')
-              : isAluminumGroup
-                ? t('etfShares.aluminum.loading')
+                : isAluminumGroup
+                  ? t('etfShares.aluminum.loading')
                 : isThreeGorgesGroup
                   ? t('etfShares.threeGorges.loading')
                   : isHogCycleGroup
@@ -8585,10 +8602,8 @@ function EtfSharesPage() {
                     ? t('etfShares.hydropower.noData')
                 : isUsCompareGroup
                   ? t('etfShares.usCompare.noData')
-                : isInventoryGroup
-              ? t('etfShares.aluminumInventory.noData')
-              : isAluminumGroup
-                ? t('etfShares.aluminum.noData')
+                : isAluminumGroup
+                  ? t('etfShares.aluminum.noData')
                 : isThreeGorgesGroup
                   ? t('etfShares.threeGorges.noData')
                   : isHogCycleGroup
@@ -8621,7 +8636,7 @@ function EtfSharesPage() {
   const categories = CATEGORY_ORDER
     .map((category) => ({
       id: category,
-      items: groups.filter((group) => group.category === category),
+      items: visibleGroups.filter((group) => group.category === category),
     }))
     .filter((category) => category.items.length > 0)
 
@@ -8682,7 +8697,7 @@ function EtfSharesPage() {
 
   const refreshAll = async () => {
     if (refreshingAll) return
-    const targets = groups.filter((group) => group.available !== false)
+    const targets = visibleGroups.filter((group) => group.available !== false)
     if (targets.length === 0) return
     setRefreshingAll(true)
     setRefreshAllProgress({ done: 0, total: targets.length })
@@ -8702,6 +8717,11 @@ function EtfSharesPage() {
           } else {
             await etfSharesApi.refresh(group.id, days, false)
           }
+        } else if (group.id === 'aluminum') {
+          await Promise.all([
+            etfSharesApi.refresh('aluminum', days, false),
+            etfSharesApi.refresh(MERGED_INVENTORY_GROUP_ID, days, true),
+          ])
         } else {
           await etfSharesApi.refresh(
             group.id,
@@ -8798,10 +8818,6 @@ function EtfSharesPage() {
                         ? t('etfShares.hydropower.updatedCount', {
                             count: curve.coverage.trading_days,
                           })
-                    : isInventoryGroup
-                ? t('etfShares.aluminumInventory.updatedCount', {
-                    count: curve.coverage.trading_days,
-                  })
                 : isThreeGorgesGroup
                   ? t('etfShares.threeGorges.updatedCount', {
                       count: curve.coverage.trading_days,
@@ -8862,8 +8878,7 @@ function EtfSharesPage() {
                 !isGoldReservesGroup &&
                 !isScfiGroup &&
                 !isHydropowerGroup &&
-                !isHogCycleGroup &&
-                !isInventoryGroup && (
+                !isHogCycleGroup && (
                 <Select
                   value={String(days)}
                   onValueChange={(value) => setDays(Number(value))}
@@ -8993,9 +9008,28 @@ function EtfSharesPage() {
           ) : isCoalPowerProfitGroup && metricsCurve ? (
             <CoalPowerProfitDashboard data={metricsCurve} />
           ) : isAluminumGroup && metricsCurve ? (
-            <AluminumDashboard data={metricsCurve} />
-          ) : isInventoryGroup && metricsCurve ? (
-            <AluminumInventoryDashboard data={metricsCurve} />
+            <AluminumDashboard data={metricsCurve}>
+              {inventoryCurve && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-2 px-1">
+                    <span
+                      className="h-4 w-1 rounded"
+                      style={{ backgroundColor: ALUMINUM_INVENTORY_METRIC_COLORS.social }}
+                    />
+                    <h2 className="text-[14px] font-semibold">
+                      {t('etfShares.aluminumInventory.title')}
+                    </h2>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {t('etfShares.aluminumInventory.badge')}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {t('etfShares.aluminumInventory.subtitle')}
+                    </span>
+                  </div>
+                  <AluminumInventoryDashboard data={inventoryCurve} />
+                </div>
+              )}
+            </AluminumDashboard>
           ) : isThreeGorgesGroup && metricsCurve ? (
             <ThreeGorgesDashboard data={metricsCurve} />
           ) : isGlobalCoalGroup && metricsCurve ? (

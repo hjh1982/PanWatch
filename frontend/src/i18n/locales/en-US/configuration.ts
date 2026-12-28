@@ -735,7 +735,7 @@ export const configuration = {
       sectorDividendYield: 'Sector dividend yield',
       dividendWatch: 'Dividend yield monitor',
       usCompare: 'U.S. returns comparison',
-      aluminum: 'Aluminum & alumina',
+      aluminum: 'Spot & inventory',
       aluminumInventory: 'Aluminum ingot inventory',
       goldReserves: 'Gold reserves',
       scfi: 'Container freight rate SCFI',
@@ -1073,7 +1073,7 @@ export const configuration = {
       latest: 'latest {{date}}',
       noSourceData: 'unavailable',
       caveat:
-        'Scope: ICE Newcastle and Rotterdam thermal coal are quoted in USD/t, while China coking coal is the DCE continuous contract in CNY/t, so two axes are used. The three sources follow different trading calendars and missing days are not filled. The Newcastle continuous contract has a short history on Eastmoney, so earlier dates in the window are blank.',
+        'Scope: ICE Newcastle and Rotterdam thermal coal are quoted in USD/t, while China coking coal is the DCE continuous contract in CNY/t, so two axes are used. The three sources follow different trading calendars and missing days are not filled. The Newcastle continuous contract only has data on Eastmoney from 2026-08-25, and the Rotterdam continuous contract only has data on cnyes from 2025-08-05, so earlier dates in the window are blank.',
     },
     coalPci: {
       title: 'PCI coal prices',
@@ -1461,12 +1461,12 @@ export const configuration = {
         'Scope: ETFs use Nasdaq public historical quotes (split-adjusted but excluding dividends), indices use Tencent U.S. index daily bars. Each series is rebased to the last close before the range starts; symbols with different trading calendars are aligned by date union with no gap filling. Tencent U.S. closing quotes may complete or correct the latest session only when the previous close matches and the quote timestamp is at or after 16:00 Eastern. Intraday or mismatched quotes are skipped; early-close sessions conservatively wait for historical data. These are price returns and therefore lower than total returns that include dividends.',
     },
     aluminum: {
-      title: 'Aluminum & alumina · Spot prices',
-      badge: 'Spot',
-      subtitle: 'Daily spot quotes for A00 aluminum and Shanxi alumina, with their spread',
+      title: 'Aluminum · Spot prices & ingot inventory',
+      badge: 'Spot · Mysteel',
+      subtitle: 'Daily spot quotes for A00 aluminum and Shanxi alumina, plus electrolytic aluminum social and smelter inventory',
       unit: 'CNY/t',
-      loading: 'Loading aluminum and alumina prices…',
-      noData: 'The data source returned no aluminum prices. Refresh and try again.',
+      loading: 'Loading aluminum prices and inventory…',
+      noData: 'The data source returned no aluminum price or inventory data. Refresh and try again.',
       caveat: 'Scope: A00 aluminum comes from Changjiang non-ferrous spot quotes (low, high, and average); alumina is the Chalco Shanxi spot quote published by 100ppi, average only. Both are tax-included spot prices in CNY per tonne. The year-overlay chart uses 100ppi daily spot aluminum for the prior year, whose methodology differs slightly from Changjiang A00.',
       metrics: {
         a00_avg: 'A00 aluminum avg',

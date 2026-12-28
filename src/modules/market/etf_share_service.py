@@ -67,6 +67,7 @@ class GroupDef:
     funds: tuple[FundDef, ...] = ()
     available: bool = True
     venue: str = "SSE"
+    visible: bool = True
 
 
 NATIONAL_TEAM_FUNDS: tuple[FundDef, ...] = (
@@ -271,7 +272,7 @@ GROUPS: tuple[GroupDef, ...] = (
     ),
     GroupDef(
         id="aluminum",
-        label="电解铝·氧化铝",
+        label="电解铝·氧化铝·铝锭库存",
         category="aluminum",
         accent="#f97316",
     ),
@@ -280,6 +281,7 @@ GROUPS: tuple[GroupDef, ...] = (
         label="铝锭库存",
         category="aluminum",
         accent="#f59e0b",
+        visible=False,
     ),
     GroupDef(
         id="goldReserves",
@@ -351,6 +353,7 @@ def catalog_payload() -> dict[str, Any]:
                 "funds": [{"code": fund.code, "name": fund.name} for fund in group.funds],
             }
             for group in GROUPS
+            if group.visible
         ],
     }
 

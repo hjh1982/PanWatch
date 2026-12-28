@@ -593,10 +593,10 @@ const globalCoalCurve = {
     },
     {
       id: 'rotterdam',
-      name: 'CNBC · ICE API2 鹿特丹动力煤连续',
-      url: 'https://www.cnbc.com/quotes/@ATW.1',
+      name: '钜亨网 · ICE API2 鹿特丹动力煤连续',
+      url: 'https://www.cnyes.com/futures/Javachart/IMACON.html',
       cadence: '日线',
-      start: '2024-10-28',
+      start: '2025-08-05',
       latest: '2026-10-20',
     },
     {
@@ -1615,16 +1615,16 @@ describe('ETF share tracker page', () => {
     ).toBe(false)
   })
 
-  it('renders the aluminum and alumina price dashboard', async () => {
+  it('renders the merged aluminum price and inventory dashboard', async () => {
     const user = userEvent.setup()
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    const entries = screen.getAllByRole('button', { name: '电解铝·氧化铝' })
+    const entries = screen.getAllByRole('button', { name: '现货与库存' })
     await user.click(entries[0])
 
     expect(
-      await screen.findByRole('heading', { name: '电解铝 & 氧化铝 · 现货价格' }),
+      await screen.findByRole('heading', { name: '电解铝 · 现货价格与铝锭库存' }),
     ).toBeTruthy()
     for (const label of ['A00 铝均价', '氧化铝均价', '铝-氧化铝价差']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
@@ -1649,22 +1649,6 @@ describe('ETF share tracker page', () => {
     ).toBeTruthy()
     expect(screen.getAllByText('2025').length).toBeGreaterThan(0)
     expect(screen.getAllByText('2026').length).toBeGreaterThan(0)
-    expect(screen.queryByRole('heading', { name: '每日份额变化量' })).toBeNull()
-    expect(
-      vi.mocked(fetchAPI).mock.calls.some((call) =>
-        String(call[0]).includes('group=aluminum'),
-      ),
-    ).toBe(true)
-  })
-
-  it('renders the aluminum inventory dashboard with full history', async () => {
-    const user = userEvent.setup()
-    render(<EtfSharesPage />)
-    await screen.findAllByText('沪深300ETF华泰柏瑞')
-
-    const entries = screen.getAllByRole('button', { name: '铝锭库存' })
-    await user.click(entries[0])
-
     expect(
       await screen.findByRole('heading', { name: '铝锭库存 · 社会与厂内' }),
     ).toBeTruthy()
@@ -1683,9 +1667,34 @@ describe('ETF share tracker page', () => {
     expect(screen.queryByRole('heading', { name: '每日份额变化量' })).toBeNull()
     expect(
       vi.mocked(fetchAPI).mock.calls.some((call) =>
+        String(call[0]).includes('group=aluminum'),
+      ),
+    ).toBe(true)
+    expect(
+      vi.mocked(fetchAPI).mock.calls.some((call) =>
         String(call[0]).includes('group=aluminumInventory&days=90&full=1'),
       ),
     ).toBe(true)
+
+    const priceTrend = screen.getByRole('heading', { name: 'A00 铝价格走势图' })
+    const inventory = screen.getByRole('heading', { name: '铝锭库存 · 社会与厂内' })
+    const aluminaTrend = screen.getByRole('heading', {
+      name: '氧化铝(山西)价格走势（元/吨）',
+    })
+    expect(
+      priceTrend.compareDocumentPosition(inventory) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      inventory.compareDocumentPosition(aluminaTrend) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('hides the separate aluminum inventory tab', async () => {
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    expect(screen.getAllByRole('button', { name: '现货与库存' }).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole('button', { name: '铝锭库存' })).toHaveLength(0)
   })
 
   it('renders the Three Gorges reservoir dashboard', async () => {
@@ -1760,9 +1769,9 @@ describe('ETF share tracker page', () => {
       screen.getByRole('combobox', { name: '近 90 个交易日' }),
     ).toBeTruthy()
     expect(screen.getByText(/东方财富 · ICE 纽卡斯尔动力煤连续/)).toBeTruthy()
-    expect(screen.getByText(/CNBC · ICE API2 鹿特丹动力煤连续/)).toBeTruthy()
+    expect(screen.getByText(/钜亨网 · ICE API2 鹿特丹动力煤连续/)).toBeTruthy()
     expect(screen.getByText(/新浪财经 · 大商所焦煤主连/)).toBeTruthy()
-    expect(screen.getByText(/2026-08-25 起/)).toBeTruthy()
+    expect(screen.getAllByText(/2026-08-25 起/).length).toBeGreaterThan(0)
     expect(screen.queryByRole('heading', { name: '每日份额变化量' })).toBeNull()
     expect(
       vi

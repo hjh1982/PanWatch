@@ -312,7 +312,6 @@ def test_目录返回完整页签结构():
         "sectorDividendYield",
         "dividendWatch",
         "aluminum",
-        "aluminumInventory",
         "goldReserves",
         "scfi",
         "hydropower",
@@ -404,8 +403,7 @@ def test_目录返回完整页签结构():
     assert groups["aluminum"]["available"] is True
     assert groups["aluminum"]["category"] == "aluminum"
     assert groups["aluminum"]["funds"] == []
-    assert groups["aluminumInventory"]["available"] is True
-    assert groups["aluminumInventory"]["category"] == "aluminum"
+    assert "aluminumInventory" not in groups
     assert groups["goldReserves"]["available"] is True
     assert groups["goldReserves"]["category"] == "other"
     assert groups["goldReserves"]["funds"] == []
@@ -454,7 +452,6 @@ def test_目录接口可由前端直接调用():
         "sectorDividendYield",
         "dividendWatch",
         "aluminum",
-        "aluminumInventory",
         "goldReserves",
         "scfi",
         "hydropower",
