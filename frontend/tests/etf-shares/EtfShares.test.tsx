@@ -1258,12 +1258,50 @@ describe('ETF share tracker page', () => {
     expect(screen.getByText(/\+7\.98亿份/)).toBeTruthy()
     expect(screen.getByText(/数据更新：2026-10-21/)).toBeTruthy()
     expect(screen.getByText('87 个交易日')).toBeTruthy()
-    expect(screen.getByRole('img', { name: '总份额变化曲线（全部）' })).toBeTruthy()
+    expect(screen.getAllByRole('img', { name: '总份额变化曲线（全部）' })).toHaveLength(7)
     expect(screen.queryByText(/历史数据补齐中/)).toBeNull()
 
-    expect(await screen.findByRole('heading', { name: '每日份额变化量' })).toBeTruthy()
+    expect(
+      (await screen.findAllByRole('heading', { name: '每日份额变化量' })).length,
+    ).toBeGreaterThan(0)
     expect(
       screen.getByRole('img', { name: '每日份额变化量 沪深300ETF华泰柏瑞' }),
+    ).toBeTruthy()
+  })
+
+  it('merges the index ETF tabs with U.S. returns comparison on top', async () => {
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    // 单一「指数ETF」入口，父级分类标题与其他宽基页签均不再单独出现
+    expect(screen.getAllByRole('button', { name: '指数ETF' }).length).toBeGreaterThan(0)
+    expect(screen.queryByText('指数 ETF')).toBeNull()
+    for (const label of ['沪深300 ETF', '上证50 ETF', '中证500 ETF', '美股收益对比']) {
+      expect(screen.queryAllByRole('button', { name: label })).toHaveLength(0)
+    }
+
+    const usHeading = await screen.findByRole('heading', { name: '美股收益对比' })
+    const order = [
+      '沪深300 ETF',
+      '上证50 ETF',
+      '中证500 ETF',
+      '创业板50 ETF',
+      '科创50 ETF',
+      '红利 ETF',
+      '有色 ETF',
+    ].map((name) => screen.getByRole('heading', { name }))
+
+    expect(
+      usHeading.compareDocumentPosition(order[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    for (let index = 0; index < order.length - 1; index += 1) {
+      expect(
+        order[index].compareDocumentPosition(order[index + 1]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+    expect(
+      await screen.findByRole('img', { name: '每日份额变化量 沪深300ETF华泰柏瑞' }),
     ).toBeTruthy()
   })
 
@@ -1272,8 +1310,10 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    expect(await screen.findByRole('heading', { name: '每日份额变化量' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: '近10日份额变化' })).toBeTruthy()
+    expect(
+      (await screen.findAllByRole('heading', { name: '每日份额变化量' })).length,
+    ).toBeGreaterThan(0)
+    expect(screen.getAllByRole('heading', { name: '近10日份额变化' }).length).toBeGreaterThan(0)
     expect(
       screen.getByRole('img', { name: '每日份额变化量 沪深300ETF华泰柏瑞' }),
     ).toBeTruthy()
@@ -1290,17 +1330,17 @@ describe('ETF share tracker page', () => {
     ).toBeNull()
 
     await user.click(screen.getAllByRole('button', { name: /沪深300ETF易方达/ })[0])
-    expect(screen.queryByRole('heading', { name: '每日份额变化量' })).toBeNull()
+    expect(
+      screen.queryByRole('img', { name: '每日份额变化量 沪深300ETF易方达' }),
+    ).toBeNull()
   })
 
-  it('switches to CSI 500 and requests that group', async () => {
-    const user = userEvent.setup()
+  it('renders the CSI 500 section in the merged page', async () => {
     render(<EtfSharesPage />)
-    await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    const entries = screen.getAllByRole('button', { name: '中证500 ETF' })
-    await user.click(entries[0])
-
+    expect(
+      (await screen.findAllByRole('heading', { name: '中证500 ETF' })).length,
+    ).toBeGreaterThan(0)
     expect((await screen.findAllByText('中证500ETF南方')).length).toBeGreaterThan(0)
     expect(
       await screen.findByRole('img', { name: '每日份额变化量 中证500ETF南方' }),
@@ -1330,14 +1370,11 @@ describe('ETF share tracker page', () => {
     })
   })
 
-  it('switches to ChiNext 50 and STAR 50 groups', async () => {
-    const user = userEvent.setup()
+  it('renders the ChiNext 50 and STAR 50 sections', async () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '创业板50 ETF' })[0])
-
-    expect((await screen.findAllByRole('heading', { name: '创业板50 ETF' })).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('heading', { name: '创业板50 ETF' }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('深交所 · 创业板50').length).toBeGreaterThan(0)
     expect((await screen.findAllByText('创业板50ETF华安')).length).toBeGreaterThan(0)
     expect(vi.mocked(fetchAPI)).toHaveBeenCalledWith(
@@ -1345,9 +1382,7 @@ describe('ETF share tracker page', () => {
       expect.anything(),
     )
 
-    await user.click(screen.getAllByRole('button', { name: '科创50 ETF' })[0])
-
-    expect((await screen.findAllByRole('heading', { name: '科创50 ETF' })).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('heading', { name: '科创50 ETF' }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('上交所 · 科创50').length).toBeGreaterThan(0)
     expect((await screen.findAllByText('科创50ETF华夏')).length).toBeGreaterThan(0)
     expect(vi.mocked(fetchAPI)).toHaveBeenCalledWith(
@@ -1356,15 +1391,11 @@ describe('ETF share tracker page', () => {
     )
   })
 
-  it('switches to the SSE 50 group', async () => {
-    const user = userEvent.setup()
+  it('renders the SSE 50 section', async () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    const entries = screen.getAllByRole('button', { name: '上证50 ETF' })
-    await user.click(entries[0])
-
-    expect((await screen.findAllByRole('heading', { name: '上证50 ETF' })).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('heading', { name: '上证50 ETF' }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('上交所 · 上证50').length).toBeGreaterThan(0)
     expect((await screen.findAllByText('上证50ETF华夏')).length).toBeGreaterThan(0)
     expect(vi.mocked(fetchAPI)).toHaveBeenCalledWith(
@@ -1373,14 +1404,11 @@ describe('ETF share tracker page', () => {
     )
   })
 
-  it('switches to the dividend and nonferrous groups', async () => {
-    const user = userEvent.setup()
+  it('renders the dividend and nonferrous sections', async () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '红利 ETF' })[0])
-
-    expect((await screen.findAllByRole('heading', { name: '红利 ETF' })).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('heading', { name: '红利 ETF' }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('上交所 · 红利').length).toBeGreaterThan(0)
     expect((await screen.findAllByText('红利低波ETF华泰柏瑞')).length).toBeGreaterThan(0)
     expect(vi.mocked(fetchAPI)).toHaveBeenCalledWith(
@@ -1388,9 +1416,7 @@ describe('ETF share tracker page', () => {
       expect.anything(),
     )
 
-    await user.click(screen.getAllByRole('button', { name: '有色 ETF' })[0])
-
-    expect((await screen.findAllByRole('heading', { name: '有色 ETF' })).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('heading', { name: '有色 ETF' }).length).toBeGreaterThan(0)
     expect(screen.getAllByText('沪深交易所 · 有色金属').length).toBeGreaterThan(0)
     expect((await screen.findAllByText('有色金属ETF南方')).length).toBeGreaterThan(0)
     expect(vi.mocked(fetchAPI)).toHaveBeenCalledWith(
@@ -1951,13 +1977,11 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '美股收益对比' })[0])
-
     expect(
       await screen.findByRole('heading', { name: '美股收益对比' }),
     ).toBeTruthy()
     expect(screen.getByText('价格收益 · 不含分红')).toBeTruthy()
-    expect(screen.getAllByText('嘉信美国红利股ETF').length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('嘉信美国红利股ETF')).length).toBeGreaterThan(0)
     expect(screen.getAllByText('标普500指数').length).toBeGreaterThan(0)
     expect(screen.getAllByText('+30.44%').length).toBeGreaterThan(0)
     expect(screen.getAllByText('+10.73%').length).toBeGreaterThan(0)
@@ -1965,7 +1989,7 @@ describe('ETF share tracker page', () => {
     expect(screen.getByText(/Nasdaq 历史行情（已按拆股调整）/)).toBeTruthy()
     expect(screen.getAllByText(/腾讯美股指数日K/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/基准 2025-12-31/).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('combobox', { name: '近 90 个交易日' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: '近 90 个交易日' })).toBeTruthy()
     expect(
       vi
         .mocked(fetchAPI)
@@ -2282,6 +2306,7 @@ describe('ETF share tracker page', () => {
     const user = userEvent.setup()
     vi.mocked(fetchAPI).mockImplementation((path => {
       if (path === '/etf-shares/catalog') return Promise.resolve(catalog)
+      if (path.includes('/us-compare')) return Promise.resolve(usComparePayload)
       if (path.includes('/refresh')) {
         return Promise.resolve({
           ...hs300Curve,
@@ -2293,7 +2318,7 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getByRole('button', { name: /刷新数据/ }))
+    await user.click(screen.getAllByRole('button', { name: /刷新数据/ })[0])
 
     await waitFor(() =>
       expect(vi.mocked(fetchAPI)).toHaveBeenCalledWith(

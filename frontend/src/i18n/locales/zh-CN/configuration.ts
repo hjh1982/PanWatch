@@ -734,6 +734,7 @@ export const configuration = {
       usCompare: '美股收益对比',
       aluminum: '电解铝',
       aluminumInventory: '铝锭库存',
+      indexEtf: '指数ETF',
       goldReserves: '黄金储备',
       scfi: '集运运价 SCFI',
       hydropower: '长电来水发电',
@@ -1420,6 +1421,14 @@ export const configuration = {
       },
       sourcesTitle: '数据来源',
       caveat: '口径：ETF 取 Nasdaq 公开历史行情（已按拆股调整，但不含分红再投资），指数取腾讯美股指数日K；区间内以起点前最后一个收盘价为基准归一化为涨跌幅，各标的交易日不一致时按日期并集对齐、缺失日不补值。最新交易日可用腾讯美股收盘报价补齐或校正，须核对昨收且报价时间不早于美东 16:00；盘中报价和口径不一致时不补，提前休市日保守等待历史数据。因此图中为价格收益，低于含分红的总收益。',
+    },
+    indexEtf: {
+      title: '指数ETF',
+      badge: 'ETF 份额 · 美股对比',
+      subtitle: '各宽基与行业 ETF 份额变化，以及美股 ETF 与指数收益对比',
+      loading: '正在读取指数 ETF 数据…',
+      noData: '数据源暂时没有返回指数 ETF 数据，请稍后刷新。',
+      updatedCount: '（共 {{count}} 个分组）',
     },
     aluminum: {
       title: '电解铝 · 现货价格与铝锭库存',

@@ -737,6 +737,7 @@ export const configuration = {
       usCompare: 'U.S. returns comparison',
       aluminum: 'Aluminum',
       aluminumInventory: 'Aluminum ingot inventory',
+      indexEtf: 'Index ETFs',
       goldReserves: 'Gold reserves',
       scfi: 'Container freight rate SCFI',
       hydropower: 'Yangtze hydropower output',
@@ -1459,6 +1460,14 @@ export const configuration = {
       sourcesTitle: 'Sources',
       caveat:
         'Scope: ETFs use Nasdaq public historical quotes (split-adjusted but excluding dividends), indices use Tencent U.S. index daily bars. Each series is rebased to the last close before the range starts; symbols with different trading calendars are aligned by date union with no gap filling. Tencent U.S. closing quotes may complete or correct the latest session only when the previous close matches and the quote timestamp is at or after 16:00 Eastern. Intraday or mismatched quotes are skipped; early-close sessions conservatively wait for historical data. These are price returns and therefore lower than total returns that include dividends.',
+    },
+    indexEtf: {
+      title: 'Index ETFs',
+      badge: 'ETF shares · U.S. compare',
+      subtitle: 'Share changes across broad-based and sector ETFs, plus U.S. ETF vs index returns',
+      loading: 'Loading index ETF data…',
+      noData: 'The data source returned no index ETF data. Refresh and try again.',
+      updatedCount: ' ({{count}} groups)',
     },
     aluminum: {
       title: 'Aluminum · Spot prices & ingot inventory',

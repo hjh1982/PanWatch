@@ -520,6 +520,7 @@ const GROUP_LABEL_KEYS = {
   usCompare: 'etfShares.groups.usCompare',
   aluminum: 'etfShares.groups.aluminum',
   aluminumInventory: 'etfShares.groups.aluminumInventory',
+  indexEtf: 'etfShares.groups.indexEtf',
   goldReserves: 'etfShares.groups.goldReserves',
   scfi: 'etfShares.groups.scfi',
   hydropower: 'etfShares.groups.hydropower',
@@ -541,7 +542,33 @@ const FULL_HISTORY_GROUP_IDS = new Set([
 ])
 // 电解铝 · 氧化铝与铝锭库存合并为同一标签页，铝锭库存不再单独出现在目录中。
 const MERGED_INVENTORY_GROUP_ID = 'aluminumInventory'
-const HIDDEN_GROUP_IDS = new Set([MERGED_INVENTORY_GROUP_ID])
+// 指数 ETF 分类下的份额分组与美股收益对比合并为同一「指数ETF」标签页。
+const INDEX_ETF_GROUP_ID = 'indexEtf'
+const US_COMPARE_GROUP_ID = 'usCompare'
+const INDEX_ETF_MEMBER_IDS = [
+  'hs300',
+  'sz50',
+  'zz500',
+  'cyb50',
+  'kc50',
+  'dividend',
+  'nonferrous',
+] as const
+const INDEX_ETF_HIDDEN_IDS = new Set<string>([
+  US_COMPARE_GROUP_ID,
+  ...INDEX_ETF_MEMBER_IDS,
+])
+const HIDDEN_GROUP_IDS = new Set<string>([
+  MERGED_INVENTORY_GROUP_ID,
+  ...INDEX_ETF_HIDDEN_IDS,
+])
+const SHARE_GROUP_BADGE_KEYS = {
+  sz50: 'etfShares.sz50.badge',
+  cyb50: 'etfShares.cyb50.badge',
+  kc50: 'etfShares.kc50.badge',
+  dividend: 'etfShares.dividend.badge',
+  nonferrous: 'etfShares.nonferrous.badge',
+} as const
 
 interface ChartSeries {
   code: string
@@ -8190,6 +8217,218 @@ function GroupNavItem({
   )
 }
 
+function ShareCurveSection({
+  data,
+  label,
+  badge,
+  accent,
+}: {
+  data: ShareCurvePayload
+  label: string
+  badge?: string
+  accent?: string
+}) {
+  const { t } = useTranslation('configuration')
+  const [hiddenCodes, setHiddenCodes] = useState<string[]>([])
+  const [focusedCode, setFocusedCode] = useState<string | null>(
+    () => data.funds[0]?.code ?? null,
+  )
+  const cardUnit = t('etfShares.unit')
+  const chartTitle = t('etfShares.chart.title')
+  const chartEmpty = t('etfShares.chart.empty')
+  const chartYUnit = t('etfShares.chart.yUnit')
+  const detailDailyTitle = t('etfShares.detail.dailyTitle')
+  const detailDailyHint = t('etfShares.detail.dailyHint')
+  const detailDailyUnit = t('etfShares.detail.dailyYUnit')
+  const detailDailyEmpty = t('etfShares.detail.dailyEmpty')
+  const detailRecentTitle = t('etfShares.detail.recentTitle')
+  const detailRecentUnit = t('etfShares.detail.recentYUnit')
+  const detailRecentEmpty = t('etfShares.detail.recentEmpty')
+
+  useEffect(() => {
+    setFocusedCode((current) => {
+      if (current && data.funds.some((fund) => fund.code === current)) return current
+      return data.funds[0]?.code ?? null
+    })
+  }, [data])
+
+  const colorFor = (code: string) =>
+    seriesColor(data.funds.findIndex((fund) => fund.code === code))
+  const toggleHidden = (code: string) => {
+    setHiddenCodes((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    )
+  }
+  const chartSeries = data.funds
+    .filter((fund) => !hiddenCodes.includes(fund.code))
+    .filter((fund) => !focusedCode || fund.code === focusedCode)
+    .map((fund) => ({
+      code: fund.code,
+      name: fund.name,
+      color: colorFor(fund.code),
+      values: fund.values,
+    }))
+  const focusedFund = focusedCode
+    ? data.funds.find((fund) => fund.code === focusedCode) ?? null
+    : null
+
+  return (
+    <div className="space-y-4">
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2.5">
+          <span
+            className="h-4 w-1 rounded"
+            style={{ backgroundColor: accent ?? seriesColor(0) }}
+          />
+          <h2 className="text-[13px] font-semibold">{label}</h2>
+          {badge && (
+            <Badge variant="secondary" className="text-[10px]">
+              {badge}
+            </Badge>
+          )}
+          <Badge variant="secondary" className="text-[10px]">
+            {t('etfShares.fundCount', { count: data.funds.length })}
+          </Badge>
+          <Badge variant="secondary" className="text-[10px]">
+            {t('etfShares.tradingDays', { count: data.coverage.trading_days })}
+          </Badge>
+          {data.as_of && (
+            <Badge variant="secondary" className="text-[10px]">
+              {data.as_of}
+            </Badge>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 p-3 sm:grid-cols-3 md:p-4 lg:grid-cols-5">
+          {data.funds.map((fund) => (
+            <FundCard
+              key={fund.code}
+              fund={fund}
+              color={colorFor(fund.code)}
+              active={focusedCode === fund.code}
+              unit={cardUnit}
+              onClick={() =>
+                setFocusedCode((current) => (current === fund.code ? null : fund.code))
+              }
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
+          <div className="text-[13px] font-semibold">{chartTitle}</div>
+          <div className="text-[11px] text-muted-foreground">
+            {t('etfShares.chart.hint')}
+          </div>
+        </div>
+        <div className="px-2 pb-2 pt-3 md:px-4">
+          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            {data.funds.map((fund) => {
+              const hidden = hiddenCodes.includes(fund.code)
+              const color = colorFor(fund.code)
+              return (
+                <button
+                  key={fund.code}
+                  type="button"
+                  onClick={() => toggleHidden(fund.code)}
+                  aria-pressed={!hidden}
+                  className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                    hidden
+                      ? 'border-border/50 text-muted-foreground/50'
+                      : 'border-border/70 text-foreground/80 hover:bg-accent/40'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-sm border"
+                    style={{
+                      borderColor: color,
+                      backgroundColor: hidden ? 'transparent' : color,
+                    }}
+                  />
+                  <span className={hidden ? 'line-through' : ''}>{fund.name}</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {fund.code}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <ShareChart
+            dates={data.dates}
+            series={chartSeries}
+            emptyText={chartEmpty}
+            unitLabel={chartYUnit}
+            ariaLabel={chartTitle}
+          />
+        </div>
+      </section>
+
+      {focusedFund && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <section className="card overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
+              <span
+                className="h-4 w-1 rounded"
+                style={{ backgroundColor: colorFor(focusedFund.code) }}
+              />
+              <h2 className="text-[13px] font-semibold">{detailDailyTitle}</h2>
+              <span
+                className="truncate text-[12px]"
+                style={{ color: colorFor(focusedFund.code) }}
+              >
+                {focusedFund.name}
+              </span>
+              <Badge variant="secondary" className="ml-auto shrink-0 text-[10px]">
+                {focusedFund.code}
+              </Badge>
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              <p className="mb-1 text-[11px] text-muted-foreground">{detailDailyHint}</p>
+              <DailyChangeChart
+                dates={data.dates}
+                values={focusedFund.values}
+                emptyText={detailDailyEmpty}
+                unitLabel={detailDailyUnit}
+                valueUnit={cardUnit}
+                ariaLabel={`${detailDailyTitle} ${focusedFund.name}`}
+              />
+            </div>
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
+              <span
+                className="h-4 w-1 rounded"
+                style={{ backgroundColor: colorFor(focusedFund.code) }}
+              />
+              <h2 className="text-[13px] font-semibold">{detailRecentTitle}</h2>
+              <span
+                className="truncate text-[12px]"
+                style={{ color: colorFor(focusedFund.code) }}
+              >
+                {focusedFund.name}
+              </span>
+              <Badge variant="secondary" className="ml-auto shrink-0 text-[10px]">
+                {focusedFund.code}
+              </Badge>
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              <RecentTrendChart
+                dates={data.dates.slice(-10)}
+                values={focusedFund.values.slice(-10)}
+                color={colorFor(focusedFund.code)}
+                emptyText={detailRecentEmpty}
+                unitLabel={detailRecentUnit}
+                ariaLabel={`${detailRecentTitle} ${focusedFund.name}`}
+              />
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function EtfSharesPage() {
   const { t } = useTranslation('configuration')
   const { toast } = useToast()
@@ -8198,6 +8437,9 @@ function EtfSharesPage() {
   const [days, setDays] = useState(90)
   const [curve, setCurve] = useState<CurveResponse | null>(null)
   const [inventoryCurve, setInventoryCurve] = useState<MetricsPayload | null>(null)
+  const [mergedCurves, setMergedCurves] = useState<Record<string, ShareCurvePayload> | null>(
+    null,
+  )
   const [loading, setLoading] = useState(true)
   const [filling, setFilling] = useState(false)
   const [hiddenCodes, setHiddenCodes] = useState<string[]>([])
@@ -8243,7 +8485,11 @@ function EtfSharesPage() {
       .then((data) => {
         if (cancelled) return
         setCatalog(data)
-        setGroupId(data.default_group)
+        setGroupId(
+          INDEX_ETF_HIDDEN_IDS.has(data.default_group)
+            ? INDEX_ETF_GROUP_ID
+            : data.default_group,
+        )
         setDays(data.default_days)
       })
       .catch(() => {
@@ -8271,6 +8517,7 @@ function EtfSharesPage() {
       setFilling(false)
       setCurve(null)
       setInventoryCurve(null)
+      setMergedCurves(null)
       setFocusedCode(null)
       return
     }
@@ -8279,10 +8526,46 @@ function EtfSharesPage() {
     setFilling(false)
     setCurve(null)
     setInventoryCurve(null)
+    setMergedCurves(null)
 
     const run = async (action: 'curve' | 'refresh') => {
       const full = FULL_HISTORY_GROUP_IDS.has(groupId)
       try {
+        if (groupId === INDEX_ETF_GROUP_ID) {
+          const [results] = await Promise.all([
+            Promise.all(
+              INDEX_ETF_MEMBER_IDS.map((id) =>
+                action === 'refresh'
+                  ? etfSharesApi.refresh(id, days, false)
+                  : etfSharesApi.curve(id, days, false),
+              ),
+            ),
+            action === 'refresh'
+              ? etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true)
+              : Promise.resolve(null),
+          ])
+          if (cancelled) return
+          const next: Record<string, ShareCurvePayload> = {}
+          let incomplete: Coverage | null = null
+          for (let index = 0; index < INDEX_ETF_MEMBER_IDS.length; index += 1) {
+            const payload = results[index]
+            if (!payload || !('funds' in payload)) continue
+            next[INDEX_ETF_MEMBER_IDS[index]] = payload
+            if (!incomplete && payload.coverage && !payload.coverage.complete) {
+              incomplete = payload.coverage
+            }
+          }
+          setMergedCurves(next)
+          setLoading(false)
+          setFocusedCode(null)
+          setFilling(Boolean(incomplete))
+          if (incomplete) {
+            timer = window.setTimeout(() => {
+              if (!cancelled) void run('curve')
+            }, POLL_INTERVAL_MS)
+          }
+          return
+        }
         if (groupId === 'aluminum') {
           const [priceData, inventoryData] = await Promise.all([
             action === 'refresh'
@@ -8339,7 +8622,39 @@ function EtfSharesPage() {
   }, [groupId, days, reloadToken, toast, t])
 
   const groups = catalog?.groups ?? []
-  const visibleGroups = groups.filter((group) => !HIDDEN_GROUP_IDS.has(group.id))
+  const visibleGroups = (() => {
+    const result: GroupMeta[] = []
+    let addedMerged = false
+    for (const group of groups) {
+      if (INDEX_ETF_HIDDEN_IDS.has(group.id)) {
+        if (!addedMerged && group.id === 'hs300') {
+          result.push({
+            id: INDEX_ETF_GROUP_ID,
+            label: t('etfShares.groups.indexEtf'),
+            category: 'broad',
+            available: true,
+            accent: group.accent,
+            funds: [],
+          })
+          addedMerged = true
+        }
+        continue
+      }
+      if (HIDDEN_GROUP_IDS.has(group.id)) continue
+      result.push(group)
+    }
+    if (!addedMerged) {
+      result.unshift({
+        id: INDEX_ETF_GROUP_ID,
+        label: t('etfShares.groups.indexEtf'),
+        category: 'broad',
+        available: true,
+        accent: '#e5484d',
+        funds: [],
+      })
+    }
+    return result
+  })()
   const activeGroup = visibleGroups.find((group) => group.id === groupId) ?? null
   const isHs300Group = activeGroup?.id === 'hs300'
   const isSz50Group = activeGroup?.id === 'sz50'
@@ -8354,6 +8669,7 @@ function EtfSharesPage() {
   const isCoalMonthlyGroup = activeGroup?.id === 'coalMonthly'
   const isCoalPowerProfitGroup = activeGroup?.id === 'coalPowerProfit'
   const isAluminumGroup = activeGroup?.id === 'aluminum'
+  const isIndexEtfGroup = activeGroup?.id === INDEX_ETF_GROUP_ID
   const isThreeGorgesGroup = activeGroup?.id === 'threeGorges'
   const isGlobalCoalGroup = activeGroup?.id === 'globalCoal'
   const isCoalPciGroup = activeGroup?.id === 'coalPci'
@@ -8368,7 +8684,9 @@ function EtfSharesPage() {
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
   const isBroadEtfGroup = activeGroup?.id === 'broadEtf'
-  const pageTitle = isBroadEtfGroup
+  const pageTitle = isIndexEtfGroup
+    ? t('etfShares.indexEtf.title')
+    : isBroadEtfGroup
     ? t('etfShares.broadEtf.title')
     : isSz50Group
     ? t('etfShares.sz50.title')
@@ -8419,7 +8737,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.title')
                     : t('etfShares.title')
-  const pageBadge = isBroadEtfGroup
+  const pageBadge = isIndexEtfGroup
+    ? t('etfShares.indexEtf.badge')
+    : isBroadEtfGroup
     ? t('etfShares.broadEtf.badge')
     : isSz50Group
     ? t('etfShares.sz50.badge')
@@ -8470,7 +8790,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.badge')
                     : t('etfShares.badge')
-  const pageSubtitle = isBroadEtfGroup
+  const pageSubtitle = isIndexEtfGroup
+    ? t('etfShares.indexEtf.subtitle')
+    : isBroadEtfGroup
     ? t('etfShares.broadEtf.subtitle')
     : isSz50Group
     ? t('etfShares.sz50.subtitle')
@@ -8529,7 +8851,9 @@ function EtfSharesPage() {
   const chartTitle = t('etfShares.chart.title')
   const chartEmpty = t('etfShares.chart.empty')
   const chartYUnit = t('etfShares.chart.yUnit')
-  const loadingText = isBroadEtfGroup
+  const loadingText = isIndexEtfGroup
+    ? t('etfShares.indexEtf.loading')
+    : isBroadEtfGroup
     ? t('etfShares.broadEtf.loading')
     : isCoalLtcGroup
     ? t('etfShares.coalLtc.loading')
@@ -8570,7 +8894,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.loading')
                     : t('etfShares.loading')
-  const noDataText = isBroadEtfGroup
+  const noDataText = isIndexEtfGroup
+    ? t('etfShares.indexEtf.noData')
+    : isBroadEtfGroup
     ? t('etfShares.broadEtf.noData')
     : isCoalLtcGroup
     ? t('etfShares.coalLtc.noData')
@@ -8711,6 +9037,13 @@ function EtfSharesPage() {
           } else {
             await etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true)
           }
+        } else if (group.id === INDEX_ETF_GROUP_ID) {
+          await Promise.all([
+            ...INDEX_ETF_MEMBER_IDS.map((id) =>
+              etfSharesApi.refresh(id, days, false),
+            ),
+            etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true),
+          ])
         } else if (group.id === 'broadEtf') {
           if (groupId === 'broadEtf') {
             setBroadEtfRefreshSignal((current) => current + 1)
@@ -8759,11 +9092,24 @@ function EtfSharesPage() {
     setReloadToken((current) => current + 1)
   }
 
-  const updatedLine = curve?.as_of
-    ? t('etfShares.updatedAt', { date: curve.as_of })
+  const updatedAsOf = isIndexEtfGroup
+    ? INDEX_ETF_MEMBER_IDS.map((id) => mergedCurves?.[id]?.as_of)
+        .filter((value): value is string => Boolean(value))
+        .sort()
+        .pop() ?? null
+    : curve?.as_of
+  const updatedLine = updatedAsOf
+    ? t('etfShares.updatedAt', { date: updatedAsOf })
     : t('etfShares.updatedUnknown')
+  const bannerCoverage = isIndexEtfGroup
+    ? INDEX_ETF_MEMBER_IDS.map((id) => mergedCurves?.[id]?.coverage).find(
+        (coverage) => coverage && !coverage.complete,
+      ) ?? null
+    : curve?.coverage ?? null
   const updatedCount =
-    isDividendWatchGroup && watchPayload
+    isIndexEtfGroup && mergedCurves
+      ? t('etfShares.indexEtf.updatedCount', { count: INDEX_ETF_MEMBER_IDS.length })
+      : isDividendWatchGroup && watchPayload
       ? t('etfShares.dividendWatch.updatedCount', {
           count: watchPayload.rows.length,
         })
@@ -8929,12 +9275,12 @@ function EtfSharesPage() {
             </div>
           )}
         </div>
-        {filling && curve && (
+        {filling && bannerCoverage && (
           <div className="flex items-center gap-2 border-t border-border/60 bg-accent/20 px-4 py-1.5 text-[11px] text-muted-foreground md:px-5">
             <Loader2 className="h-3 w-3 animate-spin" />
             {t('etfShares.filling', {
-              have: curve.coverage.trading_days,
-              need: curve.coverage.target,
+              have: bannerCoverage.trading_days,
+              need: bannerCoverage.target,
             })}
           </div>
         )}
@@ -8944,7 +9290,7 @@ function EtfSharesPage() {
         <aside className="card hidden h-fit p-2 lg:block">
           {categories.map((category) => (
             <div key={category.id}>
-              {category.id !== 'aluminum' && (
+              {category.id !== 'aluminum' && category.id !== 'broad' && (
                 <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                   {categoryLabel(category.id)}
                 </div>
@@ -8967,7 +9313,7 @@ function EtfSharesPage() {
           <div className="space-y-2 lg:hidden">
             {categories.map((category) => (
               <div key={category.id}>
-                {category.id !== 'aluminum' && (
+                {category.id !== 'aluminum' && category.id !== 'broad' && (
                   <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                     {categoryLabel(category.id)}
                   </div>
@@ -9003,6 +9349,49 @@ function EtfSharesPage() {
               <Loader2 className="h-4 w-4 animate-spin" />
               {loadingText}
             </section>
+          ) : isIndexEtfGroup && mergedCurves ? (
+            <div className="space-y-8">
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 px-1">
+                  <span
+                    className="h-4 w-1 rounded"
+                    style={{
+                      backgroundColor:
+                        groups.find((group) => group.id === US_COMPARE_GROUP_ID)?.accent ??
+                        '#e5484d',
+                    }}
+                  />
+                  <h2 className="text-[15px] font-bold">{t('etfShares.usCompare.title')}</h2>
+                  <Badge variant="secondary">{t('etfShares.usCompare.badge')}</Badge>
+                  <span className="text-[12px] text-muted-foreground">
+                    {t('etfShares.usCompare.subtitle')}
+                  </span>
+                </div>
+                <UsCompareDashboard refreshSignal={usCompareRefreshSignal} />
+              </section>
+              {INDEX_ETF_MEMBER_IDS.map((id) => {
+                const payload = mergedCurves[id]
+                if (!payload) return null
+                const labelKey = GROUP_LABEL_KEYS[id as keyof typeof GROUP_LABEL_KEYS]
+                const badgeKey =
+                  id in SHARE_GROUP_BADGE_KEYS
+                    ? SHARE_GROUP_BADGE_KEYS[id as keyof typeof SHARE_GROUP_BADGE_KEYS]
+                    : undefined
+                return (
+                  <div key={id} className="border-t border-border/60 pt-6">
+                    <ShareCurveSection
+                      data={payload}
+                      label={labelKey ? t(labelKey) : payload.group_label}
+                      badge={badgeKey ? t(badgeKey) : undefined}
+                      accent={groups.find((group) => group.id === id)?.accent}
+                    />
+                  </div>
+                )
+              })}
+              <p className="px-1 text-[11px] text-muted-foreground/80">
+                {t('etfShares.caveat')}
+              </p>
+            </div>
           ) : isCoalGroup && metricsCurve ? (
             <CoalDashboard data={metricsCurve} onChanged={handleCoalChanged} />
           ) : isCoalLtcGroup && metricsCurve ? (
