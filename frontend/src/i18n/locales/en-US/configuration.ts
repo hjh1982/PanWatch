@@ -730,7 +730,7 @@ export const configuration = {
       indexEtf: 'Index ETFs',
       goldReserves: 'Gold reserves',
       scfi: 'Container freight rate SCFI',
-      hydropower: 'Yangtze hydropower output',
+      hydropower: 'Hydropower',
       threeGorges: 'Three Gorges water level',
       hogCycle: 'Hog cycle',
     },
@@ -1375,7 +1375,7 @@ export const configuration = {
         "Scope: the Shanghai Containerized Freight Index (SCFI) composite published by the Shanghai Shipping Exchange every Friday, base 2009-10-16 = 1000, in points. The official site only exposes the latest two prints, so history here comes from OpenContainer's weekly compilation of SCFI releases (from May 2025), with the official two latest prints overriding the same week. Holiday weeks without a print are not filled.",
     },
     hydropower: {
-      title: 'Yangtze hydropower output',
+      title: 'Hydropower',
       badge: 'Yangtze Power · Quarterly',
       subtitle:
         'Quarterly inflows and generation for Yangtze Power’s six cascade hydropower stations (from 2023 Q1)',

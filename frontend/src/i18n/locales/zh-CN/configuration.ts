@@ -727,7 +727,7 @@ export const configuration = {
       indexEtf: '指数ETF',
       goldReserves: '黄金储备',
       scfi: '集运运价 SCFI',
-      hydropower: '长电来水发电',
+      hydropower: '水电',
       threeGorges: '三峡水库水位',
       hogCycle: '生猪周期',
     },
@@ -1343,7 +1343,7 @@ export const configuration = {
       caveat: '口径：上海航运交易所每周五发布的上海出口集装箱运价指数（SCFI）综合指数，基期 2009-10-16 = 1000，单位为点。官方仅开放最近两期查询，本页历史数据取自 OpenContainer 对 SCFI 周度公布的整理（2025 年 5 月起），并以官方最新两期覆盖同一周数值；缺失的节假日周不补值。',
     },
     hydropower: {
-      title: '长电来水发电',
+      title: '水电',
       badge: '长江电力 · 季度',
       subtitle: '长江电力六座梯级电站季度来水与发电量（2023 年一季度至今）',
       loading: '正在读取长江电力季度发电量公告…',

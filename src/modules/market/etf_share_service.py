@@ -307,6 +307,8 @@ GROUPS: tuple[GroupDef, ...] = (
         label="三峡水库水位",
         category="power",
         accent="#22c55e",
+        # 与「长电来水发电」合并为同一标签页，目录中不再单列
+        visible=False,
     ),
     GroupDef(
         id="hogCycle",

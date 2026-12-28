@@ -314,7 +314,6 @@ def test_目录返回完整页签结构():
         "goldReserves",
         "scfi",
         "hydropower",
-        "threeGorges",
         "hogCycle",
     }
     assert [fund["code"] for fund in groups["hs300"]["funds"]] == [
@@ -411,9 +410,7 @@ def test_目录返回完整页签结构():
     assert groups["hydropower"]["available"] is True
     assert groups["hydropower"]["category"] == "power"
     assert groups["hydropower"]["funds"] == []
-    assert groups["threeGorges"]["available"] is True
-    assert groups["threeGorges"]["category"] == "power"
-    assert groups["threeGorges"]["funds"] == []
+    assert "threeGorges" not in groups
     assert groups["hogCycle"]["available"] is True
     assert groups["hogCycle"]["category"] == "hog"
     assert groups["hogCycle"]["funds"] == []
@@ -452,7 +449,6 @@ def test_目录接口可由前端直接调用():
         "goldReserves",
         "scfi",
         "hydropower",
-        "threeGorges",
         "hogCycle",
     ]
 

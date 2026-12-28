@@ -543,6 +543,8 @@ const FULL_HISTORY_GROUP_IDS = new Set([
 ])
 // 电解铝 · 氧化铝与铝锭库存合并为同一标签页，铝锭库存不再单独出现在目录中。
 const MERGED_INVENTORY_GROUP_ID = 'aluminumInventory'
+// 电力 · 长电来水发电与三峡水库水位合并为同一「水电」标签页，三峡水库不再单独出现在目录中。
+const THREE_GORGES_GROUP_ID = 'threeGorges'
 // 指数 ETF 分类下的份额分组与美股收益对比合并为同一「指数ETF」标签页。
 const INDEX_ETF_GROUP_ID = 'indexEtf'
 const US_COMPARE_GROUP_ID = 'usCompare'
@@ -579,6 +581,7 @@ const COAL_SECTION_BADGE_KEYS = {
 } as const
 const HIDDEN_GROUP_IDS = new Set<string>([
   MERGED_INVENTORY_GROUP_ID,
+  THREE_GORGES_GROUP_ID,
   ...INDEX_ETF_HIDDEN_IDS,
   ...COAL_HIDDEN_IDS,
   ...REMOVED_GROUP_IDS,
@@ -8458,6 +8461,7 @@ function EtfSharesPage() {
   const [days, setDays] = useState(90)
   const [curve, setCurve] = useState<CurveResponse | null>(null)
   const [inventoryCurve, setInventoryCurve] = useState<MetricsPayload | null>(null)
+  const [threeGorgesCurve, setThreeGorgesCurve] = useState<MetricsPayload | null>(null)
   const [mergedCurves, setMergedCurves] = useState<Record<string, ShareCurvePayload> | null>(
     null,
   )
@@ -8514,7 +8518,9 @@ function EtfSharesPage() {
             ? INDEX_ETF_GROUP_ID
             : COAL_HIDDEN_IDS.has(data.default_group)
               ? COAL_GROUP_ID
-              : data.default_group,
+              : data.default_group === THREE_GORGES_GROUP_ID
+                ? 'hydropower'
+                : data.default_group,
         )
         setDays(data.default_days)
       })
@@ -8626,6 +8632,23 @@ function EtfSharesPage() {
           if (cancelled) return
           setCurve(priceData)
           setInventoryCurve(isMetricsPayload(inventoryData) ? inventoryData : null)
+          setLoading(false)
+          setFocusedCode(null)
+          setFilling(false)
+          return
+        }
+        if (groupId === 'hydropower') {
+          const [hydroData, threeGorgesData] = await Promise.all([
+            action === 'refresh'
+              ? etfSharesApi.refresh('hydropower', days, false)
+              : etfSharesApi.curve('hydropower', days, false),
+            action === 'refresh'
+              ? etfSharesApi.refresh(THREE_GORGES_GROUP_ID, days, false)
+              : etfSharesApi.curve(THREE_GORGES_GROUP_ID, days, false),
+          ])
+          if (cancelled) return
+          setCurve(hydroData)
+          setThreeGorgesCurve(isMetricsPayload(threeGorgesData) ? threeGorgesData : null)
           setLoading(false)
           setFocusedCode(null)
           setFilling(false)
@@ -9145,6 +9168,11 @@ function EtfSharesPage() {
             etfSharesApi.refresh('aluminum', days, false),
             etfSharesApi.refresh(MERGED_INVENTORY_GROUP_ID, days, true),
           ])
+        } else if (group.id === 'hydropower') {
+          await Promise.all([
+            etfSharesApi.refresh('hydropower', days, false),
+            etfSharesApi.refresh(THREE_GORGES_GROUP_ID, days, false),
+          ])
         } else {
           await etfSharesApi.refresh(
             group.id,
@@ -9391,7 +9419,10 @@ function EtfSharesPage() {
         <aside className="card hidden h-fit p-2 lg:block">
           {categories.map((category) => (
             <div key={category.id}>
-              {category.id !== 'aluminum' && category.id !== 'broad' && category.id !== 'coal' && (
+              {category.id !== 'aluminum' &&
+                category.id !== 'broad' &&
+                category.id !== 'coal' &&
+                category.id !== 'power' && (
                 <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                   {categoryLabel(category.id)}
                 </div>
@@ -9414,7 +9445,10 @@ function EtfSharesPage() {
           <div className="space-y-2 lg:hidden">
             {categories.map((category) => (
               <div key={category.id}>
-                {category.id !== 'aluminum' && category.id !== 'broad' && category.id !== 'coal' && (
+                {category.id !== 'aluminum' &&
+                  category.id !== 'broad' &&
+                  category.id !== 'coal' &&
+                  category.id !== 'power' && (
                   <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                     {categoryLabel(category.id)}
                   </div>
@@ -9576,7 +9610,29 @@ function EtfSharesPage() {
           ) : isScfiGroup && metricsCurve ? (
             <ScfiDashboard data={metricsCurve} />
           ) : isHydropowerGroup && metricsCurve ? (
-            <HydropowerDashboard data={metricsCurve} />
+            <div className="space-y-6">
+              <HydropowerDashboard data={metricsCurve} />
+              {threeGorgesCurve && (
+                <div className="space-y-4 border-t border-border/60 pt-6">
+                  <div className="flex flex-wrap items-center gap-2 px-1">
+                    <span
+                      className="h-4 w-1 rounded"
+                      style={{ backgroundColor: THREE_GORGES_METRIC_COLORS.level }}
+                    />
+                    <h2 className="text-[14px] font-semibold">
+                      {t('etfShares.threeGorges.title')}
+                    </h2>
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {t('etfShares.threeGorges.badge')}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {t('etfShares.threeGorges.subtitle')}
+                    </span>
+                  </div>
+                  <ThreeGorgesDashboard data={threeGorgesCurve} />
+                </div>
+              )}
+            </div>
           ) : isHogCycleGroup && metricsCurve ? (
             <HogCycleDashboard data={metricsCurve} />
           ) : isDividendYieldGroup && metricsCurve ? (

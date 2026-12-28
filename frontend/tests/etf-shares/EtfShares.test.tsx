@@ -204,7 +204,7 @@ const catalog = {
     },
     {
       id: 'hydropower',
-      label: '长电来水发电',
+      label: '水电',
       category: 'power',
       available: true,
       accent: '#0ea5e9',
@@ -873,7 +873,7 @@ const dividendWatchPayload = {
 
 const hydropowerCurve = {
   group: 'hydropower',
-  group_label: '长电来水发电',
+  group_label: '水电',
   scope: '长江电力六座梯级电站季度来水与发电量',
   unit: '亿千瓦时',
   as_of: '2026Q3',
@@ -1701,14 +1701,20 @@ describe('ETF share tracker page', () => {
     expect(screen.getAllByText('电解铝')).toHaveLength(2)
   })
 
-  it('renders the Three Gorges reservoir dashboard', async () => {
+  it('merges the Three Gorges section into the hydropower tab', async () => {
     const user = userEvent.setup()
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    const entries = screen.getAllByRole('button', { name: '三峡水库水位' })
-    await user.click(entries[0])
+    // 目录里不再单列「三峡水库水位」，也不再显示「电力」分类标题
+    expect(screen.queryAllByRole('button', { name: '三峡水库水位' })).toHaveLength(0)
+    expect(screen.queryAllByText('电力')).toHaveLength(0)
 
+    await user.click(screen.getAllByRole('button', { name: '水电' })[0])
+
+    expect(
+      await screen.findByRole('heading', { name: '水电' }),
+    ).toBeTruthy()
     expect(
       await screen.findByRole('heading', { name: '三峡水库水位 · 坝前' }),
     ).toBeTruthy()
@@ -1719,22 +1725,12 @@ describe('ETF share tracker page', () => {
     expect(screen.getAllByText('10900').length).toBeGreaterThan(0)
     expect(screen.getAllByText('13400').length).toBeGreaterThan(0)
     expect(screen.getAllByText('立方米/秒').length).toBeGreaterThan(0)
-    expect(screen.getByText(/数据更新：2026-10-23 08/)).toBeTruthy()
-    expect(screen.getByText(/（共 3 天）/)).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: '近 90 天' })).toBeTruthy()
     expect(screen.getByRole('img', { name: '坝前水位走势' })).toBeTruthy()
     expect(screen.getByRole('img', { name: '入库 vs 出库流量' })).toBeTruthy()
-    expect(screen.queryByText('蓄水量')).toBeNull()
-    expect(screen.queryByText('亿立方米')).toBeNull()
-    expect(screen.queryByRole('img', { name: '蓄水量走势' })).toBeNull()
-    expect(screen.queryByRole('img', { name: '日水位变化' })).toBeNull()
     expect(screen.getByText(/湖北水文三峡站/)).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: '每日份额变化量' })).toBeNull()
-    expect(
-      vi.mocked(fetchAPI).mock.calls.some((call) =>
-        String(call[0]).endsWith('group=threeGorges&days=90'),
-      ),
-    ).toBe(true)
+    const calls = vi.mocked(fetchAPI).mock.calls.map((call) => String(call[0]))
+    expect(calls.some((path) => path.endsWith('group=hydropower&days=90'))).toBe(true)
+    expect(calls.some((path) => path.endsWith('group=threeGorges&days=90'))).toBe(true)
   })
 
   it('renders the thermal coal long-term contract price with this year and last year overlaid', async () => {
@@ -2181,10 +2177,10 @@ describe('ETF share tracker page', () => {
     render(<EtfSharesPage />)
     await screen.findAllByText('沪深300ETF华泰柏瑞')
 
-    await user.click(screen.getAllByRole('button', { name: '长电来水发电' })[0])
+    await user.click(screen.getAllByRole('button', { name: '水电' })[0])
 
     expect(
-      await screen.findByRole('heading', { name: '长电来水发电' }),
+      await screen.findByRole('heading', { name: '水电' }),
     ).toBeTruthy()
     expect(screen.getByText('长江电力 · 季度')).toBeTruthy()
     expect(screen.getAllByText('923.14').length).toBeGreaterThan(0)
