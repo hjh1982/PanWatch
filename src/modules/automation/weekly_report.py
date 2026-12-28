@@ -1,7 +1,7 @@
 """每周周报 Agent — 纯数据拼装（不调用 AI）。
 
 周五收盘后汇总本周 A 股指数、账户/持仓表现、操作流水与下周关注事件，
-生成固定五段式文本与公开报告页，并通过 Bark 推送（分组「周报」）。
+生成固定六段式文本与公开报告页，并通过 Bark 推送（分组「周报」）。
 所有数据来自公开行情与本地账户记录，缺失项统一写「暂无数据」。
 """
 
@@ -14,6 +14,7 @@ import math
 
 from src.modules.automation import weekly_page
 from src.modules.automation.base import AgentContext, AnalysisResult, BaseAgent
+from src.modules.market import statistics_weekly
 from src.modules.portfolio import upcoming_events
 from src.modules.portfolio.api import accounts as portfolio_accounts
 from src.modules.portfolio.portfolio_benchmark import (
@@ -330,6 +331,32 @@ def _collect_transactions(
         db.close()
 
 
+def _collect_statistics(week_start: datetime.date, week_end: datetime.date) -> dict:
+    """统计数据周度回顾（煤炭/电解铝/水电/生猪/资金/运价），失败降级为空。"""
+    db = SessionLocal()
+    try:
+        return statistics_weekly.collect(db, week_start, week_end)
+    except Exception:  # noqa: BLE001
+        logger.warning("周报汇总统计数据失败", exc_info=True)
+        return {}
+    finally:
+        db.close()
+
+
+async def _collect_statistics_with_timeout(
+    week_start: datetime.date, week_end: datetime.date, timeout: float = 120.0
+) -> dict:
+    """统计数据取数涉及多个外部源，超时或异常都降级为空，不拖住整份周报。"""
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_collect_statistics, week_start, week_end),
+            timeout=timeout,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("周报统计数据采集失败或超时", exc_info=True)
+        return {}
+
+
 def _collect_next_week(
     next_start: datetime.date, next_end: datetime.date
 ) -> dict:
@@ -364,7 +391,7 @@ class WeeklyReportAgent(BaseAgent):
     display_name = "每周周报"
     description = (
         "周五收盘后程序自动拼装本周市场、账户表现、操作回顾与下周关注，"
-        "生成固定五段式周报并推送 Bark（不使用 AI）"
+        "生成固定六段式周报（含统计数据周度回顾）并推送 Bark（不使用 AI）"
     )
     uses_ai = False
 
@@ -382,10 +409,17 @@ class WeeklyReportAgent(BaseAgent):
             }
         next_start = week_start + datetime.timedelta(days=7)
         next_end = next_start + datetime.timedelta(days=6)
-        market, portfolio_data, transaction_data, next_week = await asyncio.gather(
+        (
+            market,
+            portfolio_data,
+            transaction_data,
+            statistics,
+            next_week,
+        ) = await asyncio.gather(
             asyncio.to_thread(_collect_market, trading_days),
             asyncio.to_thread(_collect_portfolio, len(trading_days) + 1),
             asyncio.to_thread(_collect_transactions, week_start, now),
+            _collect_statistics_with_timeout(week_start, trading_days[-1]),
             asyncio.to_thread(_collect_next_week, next_start, next_end),
         )
         return {
@@ -398,6 +432,7 @@ class WeeklyReportAgent(BaseAgent):
             **market,
             **portfolio_data,
             **transaction_data,
+            "statistics": statistics,
             **next_week,
         }
 

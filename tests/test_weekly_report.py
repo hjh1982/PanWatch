@@ -1,4 +1,4 @@
-"""每周周报：纯数据拼装、五段式报告页、Bark 推送与全局调度注册。"""
+"""每周周报：纯数据拼装、六段式报告页、Bark 推送与全局调度注册。"""
 
 from __future__ import annotations
 
@@ -114,6 +114,32 @@ def _sample_data() -> dict:
             "buy_amount": 1000.0, "sell_amount": 1050.0,
             "realized_pnl": 45.0, "fee": 10.0, "t_trade_groups": 1,
         },
+        "statistics": {
+            "week_start": "2026-12-21",
+            "week_end": "2026-12-25",
+            "flows": [
+                {"label": "大盘宽基", "change_yi": 12.3, "as_of": "2026-12-25"},
+                {"label": "中小盘", "change_yi": -4.5, "as_of": "2026-12-25"},
+            ],
+            "flow_total_yi": 7.8,
+            "rows": [
+                {
+                    "label": "CCI5500 动力煤现货",
+                    "value_text": "760 元/吨",
+                    "change_text": "+2（+0.3%）",
+                    "as_of": "2026-12-25",
+                    "delta": 2.0,
+                },
+                {
+                    "label": "三峡入库流量（周均）",
+                    "value_text": "11,200 立方米/秒",
+                    "change_text": "-300（-2.6%）",
+                    "as_of": "2026-12-25",
+                    "delta": -300.0,
+                },
+            ],
+            "missing": ["能繁母猪存栏"],
+        },
         "next_week_trading_days": ["2026-12-28", "2026-12-29"],
         "next_week_events": [{
             "date": "2026-12-29", "type": "dividend",
@@ -135,6 +161,7 @@ def _empty_data() -> dict:
         "transaction_summary": {},
         "next_week_events": [],
         "holdings_top": [],
+        "statistics": {},
     }
 
 
@@ -164,10 +191,15 @@ def test_collect_uses_week_window_and_next_week_events(monkeypatch):
         captured["next"] = (start.isoformat(), end.isoformat())
         return {"next_week_trading_days": ["2026-12-28"], "next_week_events": []}
 
+    def fake_statistics(start, end):
+        captured["statistics"] = (start.isoformat(), end.isoformat())
+        return {"rows": [], "flows": [], "missing": []}
+
     monkeypatch.setattr(wr, "_collect_market", fake_market)
     monkeypatch.setattr(wr, "_collect_portfolio", fake_portfolio)
     monkeypatch.setattr(wr, "_collect_transactions", fake_tx)
     monkeypatch.setattr(wr, "_collect_next_week", fake_next)
+    monkeypatch.setattr(wr, "_collect_statistics", fake_statistics)
 
     data = asyncio.run(wr.WeeklyReportAgent().collect(_context()))
     assert not data.get("skipped")
@@ -181,13 +213,21 @@ def test_collect_uses_week_window_and_next_week_events(monkeypatch):
     assert captured["portfolio_days"] == 6
     assert captured["tx"] == ("2026-12-21", "2026-12-25T16:00:00", 16)
     assert captured["next"] == ("2026-12-28", "2027-01-03")
+    assert captured["statistics"] == ("2026-12-21", "2026-12-25")
+    assert data["statistics"]["rows"] == []
 
 
 def test_collect_skips_week_without_trading_days(monkeypatch):
     """整周无交易日（长假）时跳过周报，不采集数据、不推送。"""
     monkeypatch.setattr(wr, "_today", lambda: _TODAY)
     monkeypatch.setattr(wr, "_is_cn_trading_day", lambda day: False)
-    for name in ("_collect_market", "_collect_portfolio", "_collect_transactions", "_collect_next_week"):
+    for name in (
+        "_collect_market",
+        "_collect_portfolio",
+        "_collect_transactions",
+        "_collect_statistics",
+        "_collect_next_week",
+    ):
         monkeypatch.setattr(wr, name, Mock(side_effect=AssertionError("不应采集")))
 
     agent = wr.WeeklyReportAgent()
@@ -246,19 +286,20 @@ def test_collect_next_week_filters_events_to_next_week(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 2. 五段式文本与分区、缺失数据、做T识别
+# 2. 六段式文本与分区、缺失数据、做T识别
 # ---------------------------------------------------------------------------
 
-def test_render_text_has_five_fixed_sections_and_formatting():
-    """文本周报固定五段，涨跌幅带正负号与两位小数，做T标记在对应流水行。"""
+def test_render_text_has_six_fixed_sections_and_formatting():
+    """文本周报固定六段，涨跌幅带正负号与两位小数，做T标记在对应流水行。"""
     data = _sample_data()
     text = weekly_page.render_weekly_text(data)
     headings = [
         "**一、本周市场一句话**",
         "**二、账户 / 持仓表现**",
         "**三、本周操作回顾**",
-        "**四、下周关注**",
-        "**五、风险提示**",
+        "**四、统计数据周度回顾**",
+        "**五、下周关注**",
+        "**六、风险提示**",
     ]
     positions = [text.index(heading) for heading in headings]
     assert positions == sorted(positions)
@@ -282,6 +323,38 @@ def test_render_text_has_five_fixed_sections_and_formatting():
     assert "数据截至 2026-12-25" in text
 
 
+def test_statistics_section_lists_indicators_and_missing():
+    """统计数据章节：先给 ETF 份额周变化，再逐项列指标与数据日期，缺失项单独标注。"""
+    data = _sample_data()
+    text = weekly_page.render_weekly_text(data)
+    assert "**四、统计数据周度回顾**" in text
+    assert (
+        "· ETF 份额周变化：大盘宽基 +12.3 亿份、中小盘 -4.5 亿份；合计 +7.8 亿份"
+        in text
+    )
+    assert (
+        "· CCI5500 动力煤现货：760 元/吨（周变化 +2（+0.3%），数据日期 2026-12-25）"
+        in text
+    )
+    assert "· 本次缺失：能繁母猪存栏" in text
+
+    sections = weekly_page.build_weekly_sections(data)
+    stat = sections[3]
+    assert stat["heading"] == "四、统计数据周度回顾"
+    assert stat["table"]["headers"] == ["指标", "最新值", "周变化", "数据日期"]
+    assert stat["table"]["rows"][0][0]["text"] == "CCI5500 动力煤现货"
+    assert stat["table"]["rows"][0][1]["text"] == "760 元/吨"
+    assert stat["paragraphs"][0].startswith("ETF 份额周变化：")
+    assert stat["paragraphs"][1] == "本次缺失：能繁母猪存栏"
+
+
+def test_statistics_section_marks_no_data_when_empty():
+    """统计数据为空时写「暂无数据」，不编造指标。"""
+    text = weekly_page.render_weekly_text(_empty_data())
+    assert "· ETF 份额周变化：暂无数据" in text
+    assert "· 行业与资金指标：暂无数据" in text
+
+
 def test_render_text_marks_missing_data_without_fabrication():
     """无账户、无持仓、无操作、无事件时明确写「暂无数据」，不编造数值。"""
     data = _empty_data()
@@ -297,15 +370,16 @@ def test_render_text_marks_missing_data_without_fabrication():
     assert "本周市场数据暂无" in text
 
 
-def test_build_sections_returns_five_sections_with_tables():
-    """结构化分区为五段，操作回顾带流水表并给做T行加徽标。"""
+def test_build_sections_returns_six_sections_with_tables():
+    """结构化分区为六段，操作回顾带流水表并给做T行加徽标。"""
     sections = weekly_page.build_weekly_sections(_sample_data())
     assert [section["heading"] for section in sections] == [
         "一、本周市场一句话",
         "二、账户 / 持仓表现",
         "三、本周操作回顾",
-        "四、下周关注",
-        "五、风险提示",
+        "四、统计数据周度回顾",
+        "五、下周关注",
+        "六、风险提示",
     ]
     assert sections[0]["table"]["headers"] == ["项目", "数值", "说明"]
     assert sections[1]["table"]["headers"] == ["项目", "数值/内容"]
@@ -317,18 +391,18 @@ def test_build_sections_returns_five_sections_with_tables():
     assert txn_table["rows"][0][8]["text"] == "做T"
     assert txn_table["rows"][1][8]["badge"] == "做T"
     assert txn_table["rows"][1][8]["text"] == "做T卖出"
-    assert sections[3]["table"]["headers"] == ["类型", "日期/代码", "标的", "内容"]
-    assert sections[3]["table"]["rows"][0][0]["text"] == "交易日"
-    watch_types = [row[0]["text"] for row in sections[3]["table"]["rows"]]
+    assert sections[4]["table"]["headers"] == ["类型", "日期/代码", "标的", "内容"]
+    assert sections[4]["table"]["rows"][0][0]["text"] == "交易日"
+    watch_types = [row[0]["text"] for row in sections[4]["table"]["rows"]]
     assert watch_types.count("事件") == 1 and watch_types.count("持仓") == 1
-    assert len(sections[4]["paragraphs"]) == 3
+    assert len(sections[5]["paragraphs"]) == 3
 
 
 def test_build_sections_missing_data_cells_show_no_data():
     """空数据分区表格保留占位行并写「暂无数据」。"""
     sections = weekly_page.build_weekly_sections(_empty_data())
     assert sections[1]["table"]["rows"] == [[{"text": "账户/持仓"}, {"text": "暂无数据"}]]
-    watch_rows = sections[3]["table"]["rows"]
+    watch_rows = sections[4]["table"]["rows"]
     assert all(row[-1]["text"] == "暂无数据" for row in watch_rows)
     assert sections[2]["paragraphs"][0] == "本周无买卖记录"
     assert sections[2]["paragraphs"][1] == "做T：未识别到做T"
@@ -394,7 +468,7 @@ def test_collect_transactions_detects_t_trades_by_account_stock_day(tmp_path, mo
 # ---------------------------------------------------------------------------
 
 def test_analyze_does_not_call_ai_and_saves_history(monkeypatch):
-    """analyze 不调用 ai_client.chat，保存历史并返回五段式文本。"""
+    """analyze 不调用 ai_client.chat，保存历史并返回六段式文本。"""
     assert wr.WeeklyReportAgent.uses_ai is False
     saved = {}
 
@@ -416,7 +490,7 @@ def test_analyze_does_not_call_ai_and_saves_history(monkeypatch):
     assert asyncio.run(wr.WeeklyReportAgent().should_notify(result)) is True
 
 
-def test_create_weekly_page_renders_five_sections(tmp_path, monkeypatch):
+def test_create_weekly_page_renders_six_sections(tmp_path, monkeypatch):
     """配置公开地址时生成 weekly_report 类型公开页并返回绝对链接。"""
     engine, sessions = _sessions(tmp_path, "page.db")
     try:
@@ -432,7 +506,7 @@ def test_create_weekly_page_renders_five_sections(tmp_path, monkeypatch):
             page = db.query(ReportPage).one()
             assert page.kind == "weekly_report"
             assert page.title == "每周周报 12月25日（12.21–12.25）"
-            for heading in ("一、本周市场一句话", "二、账户 / 持仓表现", "三、本周操作回顾", "四、下周关注", "五、风险提示"):
+            for heading in ("一、本周市场一句话", "二、账户 / 持仓表现", "三、本周操作回顾", "四、统计数据周度回顾", "五、下周关注", "六、风险提示"):
                 assert heading in page.html
             assert "每周周报速览" in page.html
             assert "PanWatch 自动生成" in page.html
@@ -774,7 +848,7 @@ def test_portfolio_calendar_uses_collect_portfolio_events(monkeypatch):
 
 
 def test_weekly_report_api_flow_history_and_public_page(tmp_path, monkeypatch):
-    """启用→预览→手动触发→历史可查→公开报告页五段渲染（临时库+合成数据，不发送真实推送）。"""
+    """启用→预览→手动触发→历史可查→公开报告页六段渲染（临时库+合成数据，不发送真实推送）。"""
     from fastapi.testclient import TestClient
 
     from src.modules.administration.api.auth import get_current_user
@@ -862,7 +936,7 @@ def test_weekly_report_api_flow_history_and_public_page(tmp_path, monkeypatch):
         payload = _data(triggered)
         assert payload["ok"] is True and payload["queued"] is False
         assert "**一、本周市场一句话**" in payload["message"]
-        assert "**五、风险提示**" in payload["message"]
+        assert "**六、风险提示**" in payload["message"]
 
         history = client.get("/api/history?agent_name=weekly_report&kind=workflow&limit=5")
         assert history.status_code == 200, history.text
@@ -879,7 +953,7 @@ def test_weekly_report_api_flow_history_and_public_page(tmp_path, monkeypatch):
         report = client.get(f"/reports/{token}")
         assert report.status_code == 200
         assert report.headers["content-type"].startswith("text/html")
-        for heading in ("一、本周市场一句话", "二、账户 / 持仓表现", "三、本周操作回顾", "四、下周关注", "五、风险提示"):
+        for heading in ("一、本周市场一句话", "二、账户 / 持仓表现", "三、本周操作回顾", "四、统计数据周度回顾", "五、下周关注", "六、风险提示"):
             assert heading in report.text
         assert "每周周报速览" in report.text
     finally:

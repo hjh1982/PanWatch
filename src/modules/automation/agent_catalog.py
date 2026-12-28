@@ -117,7 +117,7 @@ AGENT_SEED_SPECS: tuple[AgentSeedSpec, ...] = (
         name="weekly_report",
         display_name="每周周报",
         description="周五收盘后程序自动拼装本周市场、账户表现、操作回顾与下周关注，"
-        "生成固定五段式周报并推送 Bark（不使用 AI）",
+        "生成固定六段式周报（含统计数据周度回顾）并推送 Bark（不使用 AI）",
         enabled=False,
         schedule="0 16 * * 5",
         execution_mode="batch",

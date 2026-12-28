@@ -6,6 +6,7 @@ import datetime
 from typing import Any
 
 from src.modules.automation.morning_page import FOOTER
+from src.modules.market import statistics_weekly
 from src.platform.persistence.database import SessionLocal
 from src.platform.reports import (
     create_report,
@@ -228,7 +229,7 @@ def _holding_line(item: dict) -> str:
 
 
 def render_weekly_text(data: dict) -> str:
-    """生成固定五段式文本周报，分区标题与「· 主题：内容」兼容 morning_page.brief_sections。"""
+    """生成固定六段式文本周报，分区标题与「· 主题：内容」兼容 morning_page.brief_sections。"""
     summary = market_summary(data)
     trading_days = data.get("trading_days") or []
     lines: list[str] = ["**一、本周市场一句话**", f"· 一句话：{summary}"]
@@ -278,7 +279,22 @@ def render_weekly_text(data: dict) -> str:
                 detail += f" 备注：{note}"
             lines.append(f"· 操作：{detail}")
 
-    lines.extend(["", "**四、下周关注**"])
+    lines.extend(["", "**四、统计数据周度回顾**"])
+    statistics = data.get("statistics") or {}
+    lines.append(f"· ETF 份额周变化：{statistics_weekly.flow_summary(statistics)}")
+    stat_lines = statistics_weekly.indicator_lines(statistics)
+    if stat_lines:
+        lines.extend(stat_lines)
+    else:
+        lines.append(f"· 行业与资金指标：{NO_DATA}")
+    if statistics.get("missing"):
+        lines.append(f"· 本次缺失：{'、'.join(statistics.get('missing') or [])}")
+    lines.append(
+        "· 口径：取本周最后交易日与上周最后交易日比较；"
+        "月末/季末更新项按最新一期与上期比较。"
+    )
+
+    lines.extend(["", "**五、下周关注**"])
     next_days = data.get("next_week_trading_days") or []
     lines.append(f"· 下周交易日：{'、'.join(next_days) if next_days else NO_DATA}")
     events = data.get("next_week_events") or []
@@ -297,7 +313,7 @@ def render_weekly_text(data: dict) -> str:
     as_of = data.get("as_of") or NO_DATA
     lines.extend([
         "",
-        "**五、风险提示**",
+        "**六、风险提示**",
         f"· 免责声明：{DISCLAIMER}",
         f"· 口径说明：数据截至 {as_of}；组合收益为含现金总资产 TWR，按当前持仓数量回溯。",
         "· 数据来源：公开行情与账户记录，缺失项标注暂无数据。",
@@ -312,7 +328,7 @@ def _cell(text: Any, **extra: Any) -> dict[str, Any]:
 
 
 def build_weekly_sections(data: dict) -> list[dict[str, Any]]:
-    """结构化五段式分区，供公开报告页渲染。"""
+    """结构化六段式分区，供公开报告页渲染。"""
     summary = market_summary(data)
     trading_days = data.get("trading_days") or []
     market_rows: list[list[dict[str, Any]]] = [
@@ -399,6 +415,25 @@ def build_weekly_sections(data: dict) -> list[dict[str, Any]]:
     next_days = data.get("next_week_trading_days") or []
     events = data.get("next_week_events") or []
     holdings = data.get("holdings_top") or []
+    statistics = data.get("statistics") or {}
+    stat_paragraphs = [f"ETF 份额周变化：{statistics_weekly.flow_summary(statistics)}"]
+    if statistics.get("missing"):
+        stat_paragraphs.append(f"本次缺失：{'、'.join(statistics.get('missing') or [])}")
+    stat_paragraphs.append(
+        "口径：取本周最后交易日与上周最后交易日比较；月末/季末更新项按最新一期与上期比较。"
+    )
+    sections.append({
+        "heading": "四、统计数据周度回顾",
+        "table": {
+            "headers": ["指标", "最新值", "周变化", "数据日期"],
+            "rows": [
+                [_cell(cell) for cell in row]
+                for row in statistics_weekly.table_rows(statistics)
+            ],
+        },
+        "paragraphs": stat_paragraphs,
+    })
+
     watch_rows: list[list[dict[str, Any]]] = []
     if next_days:
         watch_rows.append([
@@ -440,13 +475,13 @@ def build_weekly_sections(data: dict) -> list[dict[str, Any]]:
     else:
         watch_rows.append([_cell("持仓"), _cell("—"), _cell("—"), _cell(NO_DATA)])
     sections.append({
-        "heading": "四、下周关注",
+        "heading": "五、下周关注",
         "table": {"headers": ["类型", "日期/代码", "标的", "内容"], "rows": watch_rows},
     })
 
     as_of = data.get("as_of") or NO_DATA
     sections.append({
-        "heading": "五、风险提示",
+        "heading": "六、风险提示",
         "paragraphs": [
             DISCLAIMER,
             f"口径说明：数据截至 {as_of}；组合收益为含现金总资产 TWR，按当前持仓数量回溯。",
