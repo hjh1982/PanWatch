@@ -1,8 +1,7 @@
-"""主线日历的板块解析、横截面打分、月度聚合与接口测试。"""
+"""主线日历的板块解析、横截面打分、当日刷新、月度聚合与接口测试。"""
 
 from __future__ import annotations
 
-import time
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -164,8 +163,7 @@ def test_横截面打分选出主线且最多两条():
     assert strong["board_count"] == 60
 
 
-def test_月度聚合与待回填标记(db):
-    assert service.month_payload(db, "2026-12", datetime(2026, 12, 25, 16, 0))["needs_backfill"] is True
+def test_月度聚合(db):
     service.save_days(
         db,
         {
@@ -187,7 +185,6 @@ def test_月度聚合与待回填标记(db):
     payload = service.month_payload(db, "2026-12", datetime(2026, 12, 25, 16, 0))
 
     assert payload["month"] == "2026-12"
-    assert payload["needs_backfill"] is False
     assert payload["trading_days"] == 19
     assert payload["covered_days"] == 2
     assert payload["mainline_days"] == 1
@@ -211,25 +208,42 @@ def test_收盘前取上一交易日():
     assert service.latest_scorable_date(datetime(2026, 12, 27, 10, 0)) == date(2026, 12, 25)
 
 
-def test_回填任务在板块列表为空时失败(monkeypatch):
-    monkeypatch.setattr(service, "_STATE", None)
+def test_当日刷新在板块列表为空时标记不可用(monkeypatch):
     monkeypatch.setattr(service, "latest_scorable_date", lambda now=None: date(2026, 12, 24))
     monkeypatch.setattr(service, "fetch_concept_boards", lambda: [])
 
-    snapshot = service.start_rebuild(1)
-
-    assert snapshot["status"] == "running"
-    assert snapshot["range"] == {"start": "2026-12-01", "end": "2026-12-24"}
-    deadline = time.time() + 2
-    status = service.get_status()
-    while status["status"] == "running" and time.time() < deadline:
-        time.sleep(0.01)
-        status = service.get_status()
-    assert status["status"] == "failed"
-    assert status["error"] == "无法获取东财概念板块列表"
+    with pytest.raises(service.MainlineUnavailable):
+        service.refresh_latest_day()
 
 
-def test_月度与回填接口(db, monkeypatch):
+def test_当日刷新在日线连续失败时标记不可用(monkeypatch):
+    monkeypatch.setattr(service, "latest_scorable_date", lambda now=None: date(2026, 12, 24))
+    monkeypatch.setattr(service, "fetch_concept_boards", lambda: [{"code": f"BK{i:04d}", "name": f"题材{i}"} for i in range(20)])
+    monkeypatch.setattr(service, "fetch_board_klines", lambda code, beg, end: [])
+
+    with pytest.raises(service.MainlineUnavailable):
+        service.refresh_latest_day()
+
+
+def test_当日刷新只写入最新交易日(db, monkeypatch):
+    monkeypatch.setattr(service, "latest_scorable_date", lambda now=None: date(2026, 12, 24))
+    monkeypatch.setattr(service, "fetch_concept_boards", lambda: [{"code": "BK1158", "name": "减速器"}])
+    bars = [
+        {"date": f"2026-12-{15 + i:02d}", "close": 100.0 + i, "amount": 100.0, "turnover": 1.0}
+        for i in range(8)
+    ]
+    bars.append({"date": "2026-12-24", "close": 112.0, "amount": 260.0, "turnover": 2.6})
+    monkeypatch.setattr(service, "fetch_board_klines", lambda code, beg, end: bars)
+    monkeypatch.setattr(service, "SessionLocal", lambda: db)
+
+    result = service.refresh_latest_day()
+
+    assert result["trade_date"] == "2026-12-24"
+    assert result["board_count"] == 1
+    assert service.month_payload(db, "2026-12", datetime(2026, 12, 24, 16, 0))["covered_days"] == 1
+
+
+def test_月度接口(db, monkeypatch):
     fixed_now = datetime(2026, 12, 25, 16, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
     monkeypatch.setattr(service, "_local_now", lambda: fixed_now)
     app = FastAPI()
@@ -243,14 +257,3 @@ def test_月度与回填接口(db, monkeypatch):
     assert response.json()["month"] == "2026-12"
     assert client.get("/api/market-mainlines/month?month=2026-13").status_code == 400
 
-    monkeypatch.setattr(
-        service,
-        "start_rebuild",
-        lambda months=6: {"id": "job1", "status": "running", "months": months},
-    )
-    response = client.post("/api/market-mainlines/rebuild", json={"months": 3})
-    assert response.status_code == 200
-    assert response.json() == {"id": "job1", "status": "running", "months": 3}
-    status_response = client.get("/api/market-mainlines/rebuild/status")
-    assert status_response.status_code == 200
-    assert status_response.json()["status"] in ("idle", "running", "done", "failed")

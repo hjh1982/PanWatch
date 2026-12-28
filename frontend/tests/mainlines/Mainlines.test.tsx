@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchAPI } from '@panwatch/api/client'
 import MainlinesPage from '@/pages/Mainlines'
-import type { MainlineItem, MainlineMonthPayload, MainlineRebuildStatus } from '@panwatch/api/mainlines'
+import type { MainlineItem, MainlineMonthPayload } from '@panwatch/api/mainlines'
 
 vi.mock('@panwatch/api/client', () => ({ fetchAPI: vi.fn() }))
 
@@ -55,7 +55,6 @@ function makePayload(overrides: Partial<MainlineMonthPayload> = {}): MainlineMon
     trading_days: 3,
     covered_days: 2,
     mainline_days: 1,
-    needs_backfill: false,
     days: [
       {
         date: `${currentMonth}-01`,
@@ -86,26 +85,9 @@ function makePayload(overrides: Partial<MainlineMonthPayload> = {}): MainlineMon
   }
 }
 
-const idleStatus: MainlineRebuildStatus = {
-  id: null,
-  status: 'idle',
-  progress: 0,
-  total: 0,
-  boards_ok: 0,
-  errors: 0,
-  days_written: 0,
-  message: '',
-  error: '',
-  started_at: null,
-  finished_at: null,
-  range: { start: null, end: null },
-}
-
-function mockMonth(payload: MainlineMonthPayload, status: MainlineRebuildStatus = idleStatus) {
+function mockMonth(payload: MainlineMonthPayload) {
   mockedFetchAPI.mockImplementation((path: string) => {
     if (path.startsWith('/market-mainlines/month')) return Promise.resolve(payload)
-    if (path === '/market-mainlines/rebuild/status') return Promise.resolve(status)
-    if (path === '/market-mainlines/rebuild') return Promise.resolve({ ...status, status: 'running' })
     return Promise.reject(new Error('unexpected request'))
   })
 }
@@ -172,32 +154,5 @@ describe('MainlinesPage', () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       )
     })
-  })
-
-  it('空库时自动触发近 6 个月回填并展示进度', async () => {
-    const running: MainlineRebuildStatus = {
-      ...idleStatus,
-      id: 'job1',
-      status: 'running',
-      total: 0,
-      message: '正在获取东财概念板块列表',
-    }
-    mockMonth(makePayload({ needs_backfill: true }), idleStatus)
-    mockedFetchAPI.mockImplementation((path: string) => {
-      if (path.startsWith('/market-mainlines/month')) return Promise.resolve(makePayload({ needs_backfill: true }))
-      if (path === '/market-mainlines/rebuild/status') return Promise.resolve(idleStatus)
-      if (path === '/market-mainlines/rebuild') return Promise.resolve(running)
-      return Promise.reject(new Error('unexpected request'))
-    })
-
-    render(<MainlinesPage />)
-
-    await waitFor(() => {
-      expect(mockedFetchAPI).toHaveBeenCalledWith(
-        '/market-mainlines/rebuild',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ months: 6 }) }),
-      )
-    })
-    expect(await screen.findByText('正在获取东财概念板块列表…')).toBeTruthy()
   })
 })

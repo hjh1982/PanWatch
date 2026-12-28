@@ -1,6 +1,6 @@
 export const mainlines = {
   title: '主线日历',
-  description: '东财概念板块原名，每个交易日收盘后按当日涨幅、3 日涨幅、量能放大与换手率打分判定主线；支持回填近 6 个月。',
+  description: '东财概念板块原名，每个交易日收盘后按当日涨幅、3 日涨幅、量能放大与换手率打分判定当日主线，只保留有数据的日子。',
   summary: '{{days}} 个交易日 · {{mainlineDays}} 天有主线',
   monthLabel: '{{year}} 年 {{month}} 月',
   weekdays: {
@@ -16,7 +16,6 @@ export const mainlines = {
     prevMonth: '上个月',
     nextMonth: '下个月',
     refresh: '刷新当前月',
-    rebuild: '回填近 6 个月',
     review: '回看',
     retry: '重试',
   },
@@ -25,12 +24,6 @@ export const mainlines = {
     uncovered: '待更新',
     noMainline: '无主线',
     empty: '该月暂无交易日数据',
-  },
-  backfill: {
-    starting: '正在获取东财概念板块列表…',
-    running: '正在回填主线数据（{{done}}/{{total}} 个板块）',
-    failed: '回填失败：{{error}}',
-    done: '回填完成，已写入 {{days}} 个交易日',
   },
   detail: {
     title: '{{date}} 主线详情',
@@ -54,6 +47,5 @@ export const mainlines = {
   },
   errors: {
     load: '加载主线数据失败',
-    rebuild: '启动回填失败',
   },
 } as const

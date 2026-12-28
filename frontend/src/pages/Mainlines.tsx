@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
-import { mainlinesApi, type MainlineDay, type MainlineItem, type MainlineMonthPayload, type MainlineRebuildStatus } from '@panwatch/api/mainlines'
+import { mainlinesApi, type MainlineDay, type MainlineItem, type MainlineMonthPayload } from '@panwatch/api/mainlines'
 import { Button } from '@panwatch/base-ui/components/ui/button'
 import {
   Dialog,
@@ -10,7 +10,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@panwatch/base-ui/components/ui/dialog'
-import { useToast } from '@panwatch/base-ui/components/ui/toast'
 import { marketSignTextClass } from '@/lib/market-colors'
 
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
@@ -78,7 +77,6 @@ function DetailMetrics({ item, labels }: { item: MainlineItem; labels: DetailMet
 
 export default function MainlinesPage() {
   const { t } = useTranslation('mainlines')
-  const { toast } = useToast()
   const currentMonth = useMemo(() => currentMonthKey(), [])
   const [viewMonth, setViewMonth] = useState(currentMonth)
   const [payload, setPayload] = useState<MainlineMonthPayload | null>(null)
@@ -86,9 +84,6 @@ export default function MainlinesPage() {
   const [loadError, setLoadError] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [selectedDay, setSelectedDay] = useState<MainlineDay | null>(null)
-  const [rebuild, setRebuild] = useState<MainlineRebuildStatus | null>(null)
-  const autoStartedRef = useRef(false)
-  const prevRebuildStatusRef = useRef<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -108,68 +103,6 @@ export default function MainlinesPage() {
     return () => controller.abort()
   }, [viewMonth, reloadKey])
 
-  useEffect(() => {
-    let alive = true
-    mainlinesApi.rebuildStatus()
-      .then(status => {
-        if (alive && status.status === 'running') setRebuild(status)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (rebuild?.status !== 'running') return
-    let alive = true
-    const timer = window.setInterval(() => {
-      mainlinesApi.rebuildStatus()
-        .then(status => {
-          if (alive) setRebuild(status)
-        })
-        .catch(() => {})
-    }, 2000)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
-  }, [rebuild?.status])
-
-  useEffect(() => {
-    if (!rebuild) {
-      prevRebuildStatusRef.current = null
-      return
-    }
-    const prev = prevRebuildStatusRef.current
-    prevRebuildStatusRef.current = rebuild.status
-    if (rebuild.status === 'done') {
-      if (prev === 'running') {
-        toast(t('backfill.done', { days: rebuild.days_written }), 'success')
-        setReloadKey(key => key + 1)
-      }
-      setRebuild(null)
-    } else if (rebuild.status === 'idle') {
-      setRebuild(null)
-    }
-  }, [rebuild, t, toast])
-
-  const triggerRebuild = useCallback(async (months: number) => {
-    try {
-      const snapshot = await mainlinesApi.rebuild(months)
-      setRebuild(snapshot)
-    } catch {
-      toast(t('errors.rebuild'), 'error')
-    }
-  }, [t, toast])
-
-  useEffect(() => {
-    if (!payload || !payload.needs_backfill || autoStartedRef.current) return
-    if (rebuild?.status === 'running') return
-    autoStartedRef.current = true
-    void triggerRebuild(6)
-  }, [payload, rebuild?.status, triggerRebuild])
-
   const handleShiftMonth = (delta: number) => {
     setViewMonth(prev => shiftMonth(prev, delta))
     setSelectedDay(null)
@@ -180,10 +113,6 @@ export default function MainlinesPage() {
     month: Number(viewMonth.slice(5, 7)),
   })
 
-  const progressPercent = rebuild && rebuild.total > 0
-    ? Math.min(100, Math.round((rebuild.progress / rebuild.total) * 100))
-    : 0
-  const rebuilding = rebuild?.status === 'running'
   const detailMetricLabels = useMemo<DetailMetricLabels>(() => ({
     score: t('detail.metrics.score'),
     ret1: t('detail.metrics.ret1'),
@@ -244,43 +173,8 @@ export default function MainlinesPage() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8"
-              disabled={rebuilding}
-              onClick={() => void triggerRebuild(6)}
-            >
-              {rebuilding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              {t('actions.rebuild')}
-            </Button>
           </div>
         </div>
-
-        {rebuilding ? (
-          <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
-            <div className="flex items-center gap-2 text-[13px]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-              <span>
-                {rebuild && rebuild.total > 0
-                  ? t('backfill.running', { done: rebuild.progress, total: rebuild.total })
-                  : t('backfill.starting')}
-              </span>
-            </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-primary/10">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progressPercent}%` }} />
-            </div>
-          </div>
-        ) : null}
-
-        {rebuild?.status === 'failed' ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-[13px] text-destructive">
-            <span>{t('backfill.failed', { error: rebuild.error })}</span>
-            <Button variant="outline" size="sm" className="h-8" onClick={() => void triggerRebuild(6)}>
-              {t('actions.retry')}
-            </Button>
-          </div>
-        ) : null}
 
         <div className="mt-4">
           {loading && !payload ? (

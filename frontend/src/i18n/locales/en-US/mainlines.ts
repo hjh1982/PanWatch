@@ -3,7 +3,7 @@ import { mainlines as zhMainlines } from '../zh-CN/mainlines'
 
 export const mainlines = {
   title: 'Mainline calendar',
-  description: 'EastMoney concept boards (original names) are scored after each close by daily gain, 3-day gain, volume expansion and turnover; up to 6 months can be backfilled.',
+  description: 'EastMoney concept boards (original names) are scored after each close by daily gain, 3-day gain, volume expansion and turnover; only days with data are kept.',
   summary: '{{days}} trading days · {{mainlineDays}} days with a mainline',
   monthLabel: '{{year}} / {{month}}',
   weekdays: {
@@ -19,7 +19,6 @@ export const mainlines = {
     prevMonth: 'Previous month',
     nextMonth: 'Next month',
     refresh: 'Refresh month',
-    rebuild: 'Backfill 6 months',
     review: 'Review',
     retry: 'Retry',
   },
@@ -28,12 +27,6 @@ export const mainlines = {
     uncovered: 'Pending',
     noMainline: 'No mainline',
     empty: 'No trading days in this month',
-  },
-  backfill: {
-    starting: 'Fetching EastMoney concept boards…',
-    running: 'Backfilling mainline data ({{done}}/{{total}} boards)',
-    failed: 'Backfill failed: {{error}}',
-    done: 'Backfill complete, wrote {{days}} trading days',
   },
   detail: {
     title: '{{date}} mainline details',
@@ -57,6 +50,5 @@ export const mainlines = {
   },
   errors: {
     load: 'Failed to load mainline data',
-    rebuild: 'Failed to start backfill',
   },
 } as const satisfies TranslationShape<typeof zhMainlines>

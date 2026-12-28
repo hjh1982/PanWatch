@@ -9,12 +9,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import html as html_lib
 import logging
 import re
-import threading
 import time
-import uuid
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -119,31 +118,9 @@ _PAUSE_EVERY = 35
 _PAUSE_SECONDS = 6.0
 _CONSECUTIVE_ERRORS_LIMIT = 12
 _MIN_BOARDS_RATIO = 0.7
-_BACKFILL_KLINE_BUFFER_DAYS = 35
+_KLINE_LOOKBACK_DAYS = 35
 _MARKET_CLOSE_READY_HOUR = 15
 _MARKET_CLOSE_READY_MINUTE = 5
-
-_LOCK = threading.Lock()
-_STATE: dict | None = None
-
-_IDLE_STATE = {
-    "id": None,
-    "status": "idle",
-    "progress": 0,
-    "total": 0,
-    "boards_ok": 0,
-    "errors": 0,
-    "days_written": 0,
-    "message": "",
-    "error": "",
-    "started_at": None,
-    "finished_at": None,
-    "range": {"start": None, "end": None},
-}
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _local_now() -> datetime:
@@ -536,11 +513,9 @@ def trading_days_between(start: date, end: date) -> list[str]:
     return out
 
 
-def backfill_start(months: int, end: date) -> date:
-    months = max(1, min(24, int(months or 6)))
-    total = end.year * 12 + (end.month - 1) - (months - 1)
-    year, month_index = divmod(total, 12)
-    return date(year, month_index + 1, 1)
+def refresh_start(day: date) -> date:
+    """取数起点：往前多取一段，保证 3 日涨幅与 5 日均额可算。"""
+    return day - timedelta(days=_KLINE_LOOKBACK_DAYS)
 
 
 def save_days(db: Session, results: dict[str, dict]) -> int:
@@ -633,158 +608,73 @@ def month_payload(db: Session, month: str, now: datetime | None = None) -> dict:
             }
         )
 
-    has_any_row = db.query(MarketMainlineDay.id).first() is not None
     return {
         "month": f"{year:04d}-{mon:02d}",
         "trading_days": len(days),
         "covered_days": covered_days,
         "mainline_days": mainline_days,
-        "needs_backfill": not has_any_row,
         "days": days,
     }
 
 
-def _snapshot_locked() -> dict:
-    if _STATE is None:
-        state = dict(_IDLE_STATE)
-        state["range"] = dict(_IDLE_STATE["range"])
-        return state
-    state = {**_IDLE_STATE, **_STATE}
-    state["range"] = {**_IDLE_STATE["range"], **(_STATE.get("range") or {})}
-    return state
+class MainlineUnavailable(RuntimeError):
+    """东财数据源不可用，本次主线未更新。"""
 
 
-def get_status() -> dict:
-    with _LOCK:
-        return _snapshot_locked()
+def refresh_latest_day(now: datetime | None = None) -> dict:
+    """计算并写入最新可评分交易日的主线；只算当天，不做历史回填。"""
+    day = latest_scorable_date(now)
+    trade_date = day.isoformat()
+    beg = refresh_start(day).strftime("%Y%m%d")
+    end_text = day.strftime("%Y%m%d")
 
+    boards = fetch_concept_boards()
+    if not boards:
+        raise MainlineUnavailable("无法获取东财概念板块列表")
 
-def _update(job_id: str, **fields) -> None:
-    with _LOCK:
-        if _STATE is not None and _STATE.get("id") == job_id:
-            _STATE.update(fields)
+    series: dict[str, dict] = {}
+    ok = 0
+    consecutive = 0
+    for index, board in enumerate(boards, start=1):
+        if index > 1 and (index - 1) % _PAUSE_EVERY == 0:
+            time.sleep(_PAUSE_SECONDS)
+        bars = fetch_board_klines(board["code"], beg, end_text)
+        if bars:
+            ok += 1
+            consecutive = 0
+            series[board["code"]] = {
+                "code": board["code"],
+                "name": board["name"],
+                "bars": bars,
+            }
+            continue
+        consecutive += 1
+        if consecutive >= _CONSECUTIVE_ERRORS_LIMIT:
+            raise MainlineUnavailable("东财板块日线接口连续失败，今日主线未更新")
 
+    if ok == 0 or ok < len(boards) * _MIN_BOARDS_RATIO:
+        raise MainlineUnavailable(f"东财板块日线仅成功 {ok}/{len(boards)} 个，今日主线未更新")
 
-def _finish(job_id: str, status: str, **fields) -> None:
-    with _LOCK:
-        if _STATE is not None and _STATE.get("id") == job_id:
-            _STATE.update(fields)
-            _STATE["status"] = status
-            _STATE["finished_at"] = _now_iso()
-            if status == "done":
-                _STATE["message"] = ""
+    result = compute_days(series, [trade_date]).get(trade_date) or {}
+    if not result.get("board_count"):
+        raise MainlineUnavailable("当日没有可用的板块日线，今日主线未更新")
 
-
-def _run_rebuild(job_id: str, start: date, end: date) -> None:
+    db = SessionLocal()
     try:
-        trade_dates = trading_days_between(start, end)
-        if not trade_dates:
-            _finish(job_id, "failed", error="所选范围内没有交易日")
-            return
-        boards = fetch_concept_boards()
-        if not boards:
-            _finish(job_id, "failed", error="无法获取东财概念板块列表")
-            return
-        _update(job_id, total=len(boards), message="正在获取东财概念板块日线")
-
-        series: dict[str, dict] = {}
-        ok = 0
-        errors = 0
-        consecutive = 0
-        beg = (start - timedelta(days=_BACKFILL_KLINE_BUFFER_DAYS)).strftime("%Y%m%d")
-        end_text = end.strftime("%Y%m%d")
-        for index, board in enumerate(boards, start=1):
-            if index > 1 and (index - 1) % _PAUSE_EVERY == 0:
-                _update(job_id, message=f"防限流暂停 {int(_PAUSE_SECONDS)} 秒")
-                time.sleep(_PAUSE_SECONDS)
-                _update(job_id, message="")
-            bars = fetch_board_klines(board["code"], beg, end_text)
-            if bars:
-                ok += 1
-                consecutive = 0
-                series[board["code"]] = {
-                    "code": board["code"],
-                    "name": board["name"],
-                    "bars": bars,
-                }
-            else:
-                errors += 1
-                consecutive += 1
-            _update(job_id, progress=index, boards_ok=ok, errors=errors)
-            if consecutive >= _CONSECUTIVE_ERRORS_LIMIT:
-                _finish(
-                    job_id,
-                    "failed",
-                    error="东财板块日线接口连续失败（可能被限流），请稍后重试",
-                )
-                return
-
-        if ok == 0 or ok < len(boards) * _MIN_BOARDS_RATIO:
-            _finish(
-                job_id,
-                "failed",
-                error=f"东财板块日线仅成功 {ok}/{len(boards)} 个，已中止",
-            )
-            return
-
-        _update(job_id, message="正在计算每日主线")
-        results = compute_days(series, trade_dates)
-        results = {day: result for day, result in results.items() if result.get("board_count", 0) > 0}
-        if not results:
-            _finish(job_id, "failed", error="所选范围内没有可用的板块日线")
-            return
-        db = SessionLocal()
-        try:
-            written = save_days(db, results)
-        finally:
-            db.close()
-        _finish(job_id, "done", days_written=written)
-    except Exception as exc:
-        logger.exception("[主线日历] 回填失败: %s", exc)
-        _finish(job_id, "failed", error=f"回填失败: {exc}")
-
-
-def start_rebuild(months: int = 6) -> dict:
-    """启动近 months 个月的主线回填（后台线程）；已在跑时返回当前进度。"""
-    global _STATE
-    months = max(1, min(24, int(months or 6)))
-    with _LOCK:
-        if _STATE is not None and _STATE.get("status") == "running":
-            return _snapshot_locked()
-    end = latest_scorable_date()
-    start = backfill_start(months, end)
-    with _LOCK:
-        if _STATE is not None and _STATE.get("status") == "running":
-            return _snapshot_locked()
-        job_id = uuid.uuid4().hex[:12]
-        _STATE = {
-            "id": job_id,
-            "status": "running",
-            "progress": 0,
-            "total": 0,
-            "boards_ok": 0,
-            "errors": 0,
-            "days_written": 0,
-            "message": "正在获取东财概念板块列表",
-            "error": "",
-            "started_at": _now_iso(),
-            "finished_at": None,
-            "range": {"start": start.isoformat(), "end": end.isoformat()},
-        }
-        snapshot = _snapshot_locked()
-    thread = threading.Thread(
-        target=_run_rebuild,
-        args=(job_id, start, end),
-        daemon=True,
-        name=f"mainline-{job_id}",
+        save_days(db, {trade_date: result})
+    finally:
+        db.close()
+    logger.info(
+        "[主线日历] %s 已更新：板块 %s 个，主线 %s 条",
+        trade_date,
+        result.get("board_count"),
+        len(result.get("items") or []),
     )
-    thread.start()
-    logger.info("[主线日历] 启动回填 %s，区间 %s ~ %s", job_id, start, end)
-    return snapshot
+    return {"trade_date": trade_date, **result}
 
 
 class MainlineScheduler:
-    """每个交易日收盘后同步当月主线（仅触发后台回填，不阻塞调度线程）。"""
+    """每个交易日收盘后计算当天主线（数据源不可用时只记日志，不写库）。"""
 
     def __init__(
         self,
@@ -803,10 +693,11 @@ class MainlineScheduler:
             return
         self._running = True
         try:
-            snapshot = start_rebuild(months=1)
-            logger.info("[主线日历] 收盘同步已触发: %s", snapshot.get("id"))
+            await asyncio.to_thread(refresh_latest_day)
+        except MainlineUnavailable as exc:
+            logger.warning("[主线日历] 今日主线未更新: %s", exc)
         except Exception as exc:
-            logger.exception("[主线日历] 收盘同步异常: %s", exc)
+            logger.exception("[主线日历] 收盘更新异常: %s", exc)
         finally:
             self._running = False
 
