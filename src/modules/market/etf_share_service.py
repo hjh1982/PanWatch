@@ -207,37 +207,37 @@ GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="coalPrice",
         label="煤炭价格",
-        category="coal",
+        category="industry",
         accent="#f97316",
     ),
     GroupDef(
         id="coalPci",
         label="喷吹煤价格",
-        category="coal",
+        category="industry",
         accent="#b91c1c",
     ),
     GroupDef(
         id="coalLtc",
         label="动力煤月度长协价",
-        category="coal",
+        category="industry",
         accent="#9a3412",
     ),
     GroupDef(
         id="coalMonthly",
         label="煤炭产量·吨煤利润",
-        category="coal",
+        category="industry",
         accent="#c2410c",
     ),
     GroupDef(
         id="coalPowerProfit",
         label="煤炭·电力利润",
-        category="coal",
+        category="industry",
         accent="#7c3aed",
     ),
     GroupDef(
         id="globalCoal",
         label="全球主要煤炭价格",
-        category="coal",
+        category="industry",
         accent="#1d4ed8",
         visible=False,
     ),
@@ -274,13 +274,13 @@ GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="aluminum",
         label="电解铝",
-        category="aluminum",
+        category="industry",
         accent="#f97316",
     ),
     GroupDef(
         id="aluminumInventory",
         label="铝锭库存",
-        category="aluminum",
+        category="industry",
         accent="#f59e0b",
         visible=False,
     ),
@@ -299,13 +299,13 @@ GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="hydropower",
         label="长电来水发电",
-        category="power",
+        category="industry",
         accent="#0ea5e9",
     ),
     GroupDef(
         id="threeGorges",
         label="三峡水库水位",
-        category="power",
+        category="industry",
         accent="#22c55e",
         # 与「长电来水发电」合并为同一标签页，目录中不再单列
         visible=False,
@@ -313,7 +313,7 @@ GROUPS: tuple[GroupDef, ...] = (
     GroupDef(
         id="hogCycle",
         label="生猪周期",
-        category="hog",
+        category="industry",
         accent="#dc2626",
     ),
 )

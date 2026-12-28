@@ -39,15 +39,7 @@ interface FundMeta {
   name: string
 }
 
-const CATEGORY_ORDER = [
-  'market',
-  'broad',
-  'coal',
-  'aluminum',
-  'power',
-  'hog',
-  'other',
-] as const
+const CATEGORY_ORDER = ['market', 'broad', 'industry', 'other'] as const
 type GroupCategory = (typeof CATEGORY_ORDER)[number]
 
 interface GroupMeta {
@@ -8496,15 +8488,9 @@ function EtfSharesPage() {
       ? t('etfShares.categories.market')
       : category === 'broad'
         ? t('etfShares.categories.broad')
-        : category === 'coal'
-          ? t('etfShares.categories.coal')
-          : category === 'aluminum'
-            ? t('etfShares.categories.aluminum')
-            : category === 'power'
-              ? t('etfShares.categories.power')
-              : category === 'hog'
-                ? t('etfShares.categories.hog')
-                : t('etfShares.categories.other')
+        : category === 'industry'
+          ? t('etfShares.categories.industry')
+          : t('etfShares.categories.other')
 
   useEffect(() => {
     let cancelled = false
@@ -8717,7 +8703,7 @@ function EtfSharesPage() {
           result.push({
             id: COAL_GROUP_ID,
             label: t('etfShares.groups.coal'),
-            category: 'coal',
+            category: 'industry',
             available: true,
             accent: group.accent,
             funds: [],
@@ -8743,7 +8729,7 @@ function EtfSharesPage() {
       result.push({
         id: COAL_GROUP_ID,
         label: t('etfShares.groups.coal'),
-        category: 'coal',
+        category: 'industry',
         available: true,
         accent: '#f97316',
         funds: [],
@@ -9419,11 +9405,7 @@ function EtfSharesPage() {
         <aside className="card hidden h-fit p-2 lg:block">
           {categories.map((category) => (
             <div key={category.id}>
-              {category.id !== 'aluminum' &&
-                category.id !== 'broad' &&
-                category.id !== 'coal' &&
-                category.id !== 'power' &&
-                category.id !== 'hog' && (
+              {category.id !== 'broad' && (
                 <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                   {categoryLabel(category.id)}
                 </div>
@@ -9446,11 +9428,7 @@ function EtfSharesPage() {
           <div className="space-y-2 lg:hidden">
             {categories.map((category) => (
               <div key={category.id}>
-                {category.id !== 'aluminum' &&
-                  category.id !== 'broad' &&
-                  category.id !== 'coal' &&
-                  category.id !== 'power' &&
-                  category.id !== 'hog' && (
+                {category.id !== 'broad' && (
                   <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                     {categoryLabel(category.id)}
                   </div>

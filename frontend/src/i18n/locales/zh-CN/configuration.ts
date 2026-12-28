@@ -693,10 +693,7 @@ export const configuration = {
     categories: {
       market: '市场',
       broad: '指数 ETF',
-      coal: '煤炭',
-      aluminum: '电解铝',
-      power: '电力',
-      hog: '生猪',
+      industry: '行业',
       other: '其它',
     },
     groups: {

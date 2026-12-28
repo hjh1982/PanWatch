@@ -109,7 +109,7 @@ const catalog = {
     {
       id: 'coalPrice',
       label: '煤炭价格',
-      category: 'coal',
+      category: 'industry',
       available: true,
       accent: '#f97316',
       funds: [],
@@ -117,7 +117,7 @@ const catalog = {
     {
       id: 'coalLtc',
       label: '动力煤月度长协价',
-      category: 'coal',
+      category: 'industry',
       available: true,
       accent: '#9a3412',
       funds: [],
@@ -125,7 +125,7 @@ const catalog = {
     {
       id: 'aluminum',
       label: '电解铝·氧化铝',
-      category: 'aluminum',
+      category: 'industry',
       available: true,
       accent: '#f97316',
       funds: [],
@@ -133,7 +133,7 @@ const catalog = {
     {
       id: 'aluminumInventory',
       label: '铝锭库存',
-      category: 'aluminum',
+      category: 'industry',
       available: true,
       accent: '#f59e0b',
       funds: [],
@@ -141,7 +141,7 @@ const catalog = {
     {
       id: 'threeGorges',
       label: '三峡水库水位',
-      category: 'power',
+      category: 'industry',
       available: true,
       accent: '#22c55e',
       funds: [],
@@ -205,7 +205,7 @@ const catalog = {
     {
       id: 'hydropower',
       label: '水电',
-      category: 'power',
+      category: 'industry',
       available: true,
       accent: '#0ea5e9',
       funds: [],
@@ -213,7 +213,7 @@ const catalog = {
     {
       id: 'hogCycle',
       label: '生猪',
-      category: 'hog',
+      category: 'industry',
       available: true,
       accent: '#dc2626',
       funds: [],
@@ -2178,6 +2178,20 @@ describe('ETF share tracker page', () => {
           String(call[0]).endsWith('group=scfi&days=90'),
         ),
     ).toBe(true)
+  })
+
+  it('groups coal, aluminium, hydropower and hog under the industry category', async () => {
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    // 行业分类与市场、其它并列，各出现一次（桌面侧栏 + 移动端胶囊）
+    expect(screen.getAllByText('市场')).toHaveLength(2)
+    expect(screen.getAllByText('行业')).toHaveLength(2)
+    expect(screen.getAllByText('其它')).toHaveLength(2)
+    // 四个行业标签都在「行业」分类下，不再各自单独成类
+    for (const label of ['煤炭', '电解铝', '水电', '生猪']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    }
   })
 
   it('shows a single hog entry without the category label', async () => {

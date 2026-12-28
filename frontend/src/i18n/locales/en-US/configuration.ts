@@ -696,10 +696,7 @@ export const configuration = {
     categories: {
       market: 'Market',
       broad: 'Index ETF',
-      coal: 'Coal',
-      aluminum: 'Aluminum',
-      power: 'Power',
-      hog: 'Hogs',
+      industry: 'Industries',
       other: 'Other',
     },
     groups: {

@@ -376,13 +376,13 @@ def test_目录返回完整页签结构():
     assert groups["usCompare"]["category"] == "broad"
     assert groups["usCompare"]["funds"] == []
     assert groups["coalPrice"]["available"] is True
-    assert groups["coalPrice"]["category"] == "coal"
+    assert groups["coalPrice"]["category"] == "industry"
     assert groups["coalPrice"]["funds"] == []
     assert groups["coalMonthly"]["available"] is True
-    assert groups["coalMonthly"]["category"] == "coal"
+    assert groups["coalMonthly"]["category"] == "industry"
     assert groups["coalMonthly"]["funds"] == []
     assert groups["coalPowerProfit"]["available"] is True
-    assert groups["coalPowerProfit"]["category"] == "coal"
+    assert groups["coalPowerProfit"]["category"] == "industry"
     assert groups["coalPowerProfit"]["funds"] == []
     assert "globalCoal" not in groups
     assert groups["autoSales"]["available"] is True
@@ -398,7 +398,7 @@ def test_目录返回完整页签结构():
     assert groups["dividendWatch"]["category"] == "market"
     assert groups["dividendWatch"]["funds"] == []
     assert groups["aluminum"]["available"] is True
-    assert groups["aluminum"]["category"] == "aluminum"
+    assert groups["aluminum"]["category"] == "industry"
     assert groups["aluminum"]["funds"] == []
     assert "aluminumInventory" not in groups
     assert groups["goldReserves"]["available"] is True
@@ -408,11 +408,11 @@ def test_目录返回完整页签结构():
     assert groups["scfi"]["category"] == "other"
     assert groups["scfi"]["funds"] == []
     assert groups["hydropower"]["available"] is True
-    assert groups["hydropower"]["category"] == "power"
+    assert groups["hydropower"]["category"] == "industry"
     assert groups["hydropower"]["funds"] == []
     assert "threeGorges" not in groups
     assert groups["hogCycle"]["available"] is True
-    assert groups["hogCycle"]["category"] == "hog"
+    assert groups["hogCycle"]["category"] == "industry"
     assert groups["hogCycle"]["funds"] == []
 
 
