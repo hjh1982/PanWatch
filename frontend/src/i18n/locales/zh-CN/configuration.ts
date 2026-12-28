@@ -729,7 +729,7 @@ export const configuration = {
       scfi: '集运运价 SCFI',
       hydropower: '水电',
       threeGorges: '三峡水库水位',
-      hogCycle: '生猪周期',
+      hogCycle: '生猪',
     },
     hs300: {
       subtitle: '沪深交易所 · 基金规模（清算后数据）',
@@ -1520,7 +1520,7 @@ export const configuration = {
       },
     },
     hogCycle: {
-      title: '生猪周期',
+      title: '生猪',
       badge: '农业农村部 · 月度 / 季度',
       subtitle: '能繁母猪存栏、生猪价格与猪粮比的周期位置（2021 年至今）',
       loading: '正在读取生猪周期数据…',

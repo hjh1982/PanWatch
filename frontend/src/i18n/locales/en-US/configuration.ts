@@ -732,7 +732,7 @@ export const configuration = {
       scfi: 'Container freight rate SCFI',
       hydropower: 'Hydropower',
       threeGorges: 'Three Gorges water level',
-      hogCycle: 'Hog cycle',
+      hogCycle: 'Hogs',
     },
     hs300: {
       subtitle: 'SSE & SZSE · fund scale (post-settlement)',
@@ -1559,7 +1559,7 @@ export const configuration = {
       },
     },
     hogCycle: {
-      title: 'Hog cycle',
+      title: 'Hogs',
       badge: 'MARA · monthly / quarterly',
       subtitle:
         'Cycle position of breeding sow inventory, hog prices and the corn–hog ratio (since 2021)',

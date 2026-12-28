@@ -211,6 +211,14 @@ const catalog = {
       funds: [],
     },
     {
+      id: 'hogCycle',
+      label: '生猪',
+      category: 'hog',
+      available: true,
+      accent: '#dc2626',
+      funds: [],
+    },
+    {
       id: 'plannedDemo',
       label: '待接入示例',
       category: 'other',
@@ -2170,6 +2178,15 @@ describe('ETF share tracker page', () => {
           String(call[0]).endsWith('group=scfi&days=90'),
         ),
     ).toBe(true)
+  })
+
+  it('shows a single hog entry without the category label', async () => {
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    // 桌面侧栏 + 移动端胶囊两个入口，标签统一为「生猪」，不再有「生猪周期」与分类标题
+    expect(screen.queryAllByText('生猪周期')).toHaveLength(0)
+    expect(screen.getAllByText('生猪')).toHaveLength(2)
   })
 
   it('renders the Yangtze hydropower dashboard', async () => {

@@ -9422,7 +9422,8 @@ function EtfSharesPage() {
               {category.id !== 'aluminum' &&
                 category.id !== 'broad' &&
                 category.id !== 'coal' &&
-                category.id !== 'power' && (
+                category.id !== 'power' &&
+                category.id !== 'hog' && (
                 <div className="px-2 py-1.5 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                   {categoryLabel(category.id)}
                 </div>
@@ -9448,7 +9449,8 @@ function EtfSharesPage() {
                 {category.id !== 'aluminum' &&
                   category.id !== 'broad' &&
                   category.id !== 'coal' &&
-                  category.id !== 'power' && (
+                  category.id !== 'power' &&
+                  category.id !== 'hog' && (
                   <div className="mb-1 px-1 text-[10px] font-medium tracking-wide text-muted-foreground/70">
                     {categoryLabel(category.id)}
                   </div>
