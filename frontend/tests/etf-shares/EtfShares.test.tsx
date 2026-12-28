@@ -2213,7 +2213,7 @@ describe('ETF share tracker page', () => {
     expect(
       await screen.findByRole('heading', { name: '水电' }),
     ).toBeTruthy()
-    expect(screen.getByText('长江电力 · 季度')).toBeTruthy()
+    expect(screen.getByText('长江电力 · 季度 / 湖北水文 · 日度')).toBeTruthy()
     expect(screen.getAllByText('923.14').length).toBeGreaterThan(0)
     expect(screen.getByText('-161.56')).toBeTruthy()
     expect(screen.getByText('-14.89%')).toBeTruthy()
