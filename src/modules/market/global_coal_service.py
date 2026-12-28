@@ -1,7 +1,9 @@
 """全球主要煤炭价格：ICE 纽卡斯尔/鹿特丹动力煤与国内焦煤期货。
 
 三个数据源行情口径不同（ICE 为美元/吨，大商所为元/吨），前端用双轴展示；
-纽卡斯尔在东方财富仅有 2026-08-25 起的连续合约日线，需在 UI 明确标注。
+纽卡斯尔在东方财富仅有 2026-08-25 起的连续合约日线，鹿特丹在钜亨网仅有
+2025-08-05 起的连续合约日线，需在 UI 明确标注。原 CNBC @ATW.1 行情页已下线
+（返回空 priceBars），改用钜亨网 ICE API2 鹿特丹煤炭连续合约（IMACON）。
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from src.modules.market.etf_share_service import _require_group
@@ -41,7 +44,12 @@ _EASTMONEY_PARAMS = {
     "ut": "7eea3edcaed734bea9cbfc24409ed989",
     "forcect": "1",
 }
-_CNBC_URL = "https://ts-api.cnbc.com/harmony/app/charts/1Y.json"
+_CNYES_URL = "https://www.cnyes.com/futures/highChart/ChartSource.aspx"
+_CNYES_PARAMS = {
+    "type": "futures",
+    "source": "javachart",
+    "code": "IMACON",
+}
 _SINA_URL = (
     "https://stock2.finance.sina.com.cn/futures/api/json.php/"
     "InnerFuturesNewService.getDailyKLine"
@@ -75,8 +83,8 @@ SERIES: tuple[SeriesDef, ...] = (
         label="ICE-Rotterdam 煤",
         axis="left",
         unit="美元/吨",
-        provider="CNBC · ICE API2 鹿特丹动力煤连续",
-        url="https://www.cnbc.com/quotes/@ATW.1",
+        provider="钜亨网 · ICE API2 鹿特丹动力煤连续",
+        url="https://www.cnyes.com/futures/Javachart/IMACON.html",
         cadence="日线",
     ),
     SeriesDef(
@@ -130,27 +138,39 @@ def parse_eastmoney_payload(payload: Any) -> dict[str, float]:
     return dict(sorted(rows.items()))
 
 
-def parse_cnbc_payload(payload: Any) -> dict[str, float]:
-    """CNBC 图表接口：barData.priceBars[].tradeTime(YYYYMMDD) + close。"""
-    if not isinstance(payload, dict):
-        return {}
-    bar_data = payload.get("barData")
-    if not isinstance(bar_data, dict):
-        return {}
-    bars = bar_data.get("priceBars")
-    if not isinstance(bars, list):
+def parse_cnyes_payload(text: Any) -> dict[str, float]:
+    """钜亨网图表接口：JSONP/数组，每项为 [毫秒时间戳, 收盘价]。
+
+    时间戳为 UTC 零点，直接取 UTC 日期作为交易日，避免本地时区偏移一天。
+    """
+    if isinstance(text, str):
+        start = text.find("[")
+        end = text.rfind("]")
+        if start < 0 or end <= start:
+            return {}
+        try:
+            items = json.loads(text[start : end + 1])
+        except ValueError:
+            return {}
+    elif isinstance(text, list):
+        items = text
+    else:
         return {}
     rows: dict[str, float] = {}
-    for bar in bars:
-        if not isinstance(bar, dict):
+    for item in items:
+        if not isinstance(item, (list, tuple)) or len(item) < 2:
             continue
-        stamp = str(bar.get("tradeTime") or "")
-        if len(stamp) < 8 or not stamp[:8].isdigit():
+        stamp = _to_float(item[0])
+        close = _to_float(item[1])
+        if stamp is None or close is None or close <= 0:
             continue
-        close = _to_float(bar.get("close"))
-        if close is None or close <= 0:
+        try:
+            day = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).strftime(
+                "%Y-%m-%d"
+            )
+        except (OverflowError, OSError, ValueError):
             continue
-        rows[f"{stamp[0:4]}-{stamp[4:6]}-{stamp[6:8]}"] = close
+        rows[day] = close
     return dict(sorted(rows.items()))
 
 
@@ -209,17 +229,21 @@ def _fetch_eastmoney() -> dict[str, float]:
     return parse_eastmoney_payload(payload)
 
 
-def _fetch_cnbc() -> dict[str, float]:
+def _fetch_cnyes() -> dict[str, float]:
     payload = market_get(
-        _CNBC_URL,
-        host_key="ts-api.cnbc.com",
-        params={"symbol": "@ATW.1", "interval": "1D"},
-        headers={"User-Agent": _UA, "Referer": "https://www.cnbc.com/"},
-        parse="json",
-        symbol="ATW.1",
+        _CNYES_URL,
+        host_key="www.cnyes.com",
+        params=_CNYES_PARAMS,
+        headers={
+            "User-Agent": _UA,
+            "Referer": "https://www.cnyes.com/futures/Javachart/IMACON.html",
+        },
+        min_interval_s=0.5,
+        parse="text",
+        symbol="IMACON",
         log_label="鹿特丹煤炭",
     )
-    return parse_cnbc_payload(payload)
+    return parse_cnyes_payload(payload)
 
 
 def _fetch_sina() -> dict[str, float]:
@@ -237,7 +261,7 @@ def _fetch_sina() -> dict[str, float]:
 
 _FETCHERS = {
     "newcastle": _fetch_eastmoney,
-    "rotterdam": _fetch_cnbc,
+    "rotterdam": _fetch_cnyes,
     "coking_coal": _fetch_sina,
 }
 
@@ -266,6 +290,17 @@ def _load_series(series_id: str, *, force: bool) -> dict[str, float]:
             logger.warning("[全球煤炭] %s 数据抓取失败: %s", series_id, exc)
             return previous
         if not rows:
+            if previous:
+                logger.warning(
+                    "[全球煤炭] %s 数据源返回为空，沿用历史缓存 %s 条（最新 %s）",
+                    series_id,
+                    len(previous),
+                    next(reversed(previous)),
+                )
+            else:
+                logger.warning(
+                    "[全球煤炭] %s 数据源返回为空，且无历史缓存可回退", series_id
+                )
             return previous
         merged = dict(sorted(merge_mappings(previous, rows).items()))
         _store.set(series_id, merged)

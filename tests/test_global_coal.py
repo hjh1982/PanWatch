@@ -32,22 +32,20 @@ def test_解析东财纽卡斯尔日线():
     assert service.parse_eastmoney_payload({"data": {"klines": "bad"}}) == {}
 
 
-def test_解析CNBC鹿特丹日线():
-    payload = {
-        "barData": {
-            "priceBars": [
-                {"tradeTime": "20261019000000", "close": 146.4},
-                {"tradeTime": "20261020", "close": "147.1"},
-                {"tradeTime": "20261021", "close": 0},
-                {"tradeTime": "bad", "close": 150},
-            ]
-        }
+def test_解析钜亨网鹿特丹日线():
+    payload = (
+        'cb([[1754352000000,102.600000],[1754438400000,"102.2"],'
+        '[1754524800000,0],[1754611200000,-1],["bad",1],[1754697600000]]);'
+    )
+
+    rows = service.parse_cnyes_payload(payload)
+
+    assert rows == {"2025-08-05": 102.6, "2025-08-06": 102.2}
+    assert service.parse_cnyes_payload([[1798070400000, 125.85]]) == {
+        "2026-12-24": 125.85
     }
-
-    rows = service.parse_cnbc_payload(payload)
-
-    assert rows == {"2026-10-19": 146.4, "2026-10-20": 147.1}
-    assert service.parse_cnbc_payload({"barData": {}}) == {}
+    assert service.parse_cnyes_payload("var x=(null);") == {}
+    assert service.parse_cnyes_payload(None) == {}
 
 
 def test_解析新浪焦煤日线兼容JSONP与包装格式():
@@ -251,7 +249,10 @@ def test_空响应或外部异常回退各序列历史且不续期(
     assert network.called
     if failure == "exception":
         assert "coal unavailable" in caplog.text
-        assert any(record.levelname == "WARNING" for record in caplog.records)
+    else:
+        assert "数据源返回为空" in caplog.text
+        assert "rotterdam" in caplog.text
+    assert any(record.levelname == "WARNING" for record in caplog.records)
 
 
 def test_部分系列失败保留历史且仅成功系列续期(statistics_db, monkeypatch):
