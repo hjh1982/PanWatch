@@ -31,69 +31,25 @@ export interface HotBoardItem {
   turnover: number | null
 }
 
-export type AnomalyBoardDirection = 'all' | 'up' | 'down'
-
-export interface AnomalyBoardStock {
-  symbol: string
-  market: string
-  name: string
-  price: number | null
-  change_pct: number | null
-  change_amount?: number | null
-  amount?: number | null
-  turnover_rate?: number | null
-  total_market_value: number | null
-  float_market_value?: number | null
-  main_inflow?: number | null
-}
-
-/** 异动分四个分项（归一后按权重加权，合计 0-1）。 */
-export interface AnomalyBoardScoreParts {
+export interface MarketBreadthBucket {
+  /** 涨跌幅百分点：-11 跌停、-10..-1 跌幅档、0 平盘、1..10 涨幅档、11 涨停 */
   pct: number
-  speed: number
-  main: number
-  breadth: number
+  count: number
 }
 
-export interface AnomalyBoardGroup {
-  code: string
-  name: string
-  change_pct: number | null
-  speed?: number | null
-  amount: number | null
-  float_market_value?: number | null
-  total_market_value?: number | null
-  main_inflow?: number | null
-  /** 主力净占比（%）：主力净流入 / 成交额 */
-  main_ratio?: number | null
+export interface MarketBreadthSnapshot {
+  /** 数据所属交易日（东财 qdate），如 2026-12-28 */
+  as_of: string
+  updated_at: number
+  total: number
   up: number
   down: number
-  lead_stock?: string | null
-  lead_pct?: number | null
-  score: number
-  parts?: AnomalyBoardScoreParts | null
-  stock_total: number
-  stocks: AnomalyBoardStock[]
-}
-
-export interface AnomalyBoardStats {
-  direction: AnomalyBoardDirection
-  limit: number
-  as_of: number | null
-  min_amount: number
-  stocks_per_board: number
-  total_boards: number
-  theme_boards: number
-  eligible: number
-  matched: number
-  selected: number
-  up_boards: number
-  down_boards: number
-}
-
-export interface AnomalyBoardSnapshot {
-  groups: AnomalyBoardGroup[]
-  stats: AnomalyBoardStats
+  flat: number
+  limit_up: number
+  limit_down: number
+  /** 单档最大成交家数，用于柱状图归一 */
+  max_count: number
+  buckets: MarketBreadthBucket[]
 }
 
 export interface EtfIndexRankItem {
@@ -123,13 +79,7 @@ export interface EtfIndexEtfsSnapshot {
 }
 
 export const discoveryApi = {
-  anomalyBoards: (params?: { direction?: AnomalyBoardDirection; limit?: number }) =>
-    fetchAPI<AnomalyBoardSnapshot>(
-      withQuery('/discovery/anomaly-boards', {
-        direction: params?.direction,
-        limit: params?.limit,
-      })
-    ),
+  marketBreadth: () => fetchAPI<MarketBreadthSnapshot>('/discovery/market-breadth'),
 
   etfIndexRank: (params?: { limit?: number }) =>
     fetchAPI<EtfIndexRankSnapshot>(

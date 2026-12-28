@@ -13,7 +13,7 @@ vi.mock('@panwatch/api', () => ({
     brief: vi.fn(), curate: vi.fn(),
   },
   portfolioApi: { diagnostics: vi.fn(), benchmark: vi.fn(), attribution: vi.fn() },
-  discoveryApi: { anomalyBoards: vi.fn() },
+  discoveryApi: { marketBreadth: vi.fn() },
   homeApi: { alertHitsToday: vi.fn(), todos: vi.fn() },
   fetchAPI: vi.fn(),
 }))
@@ -54,6 +54,6 @@ it('only renders the homepage sections enabled in settings', async () => {
   expect(screen.getByRole('button', { name: '首页配置' })).toBeTruthy()
   expect(screen.queryByText('今日要紧事')).toBeNull()
   expect(screen.queryByText('组合体检')).toBeNull()
-  expect(screen.queryByText('异动板块')).toBeNull()
+  expect(screen.queryByText('涨跌统计')).toBeNull()
   expect(screen.queryByText('跟踪指数涨跌榜')).toBeNull()
 })

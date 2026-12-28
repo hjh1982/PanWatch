@@ -6,8 +6,8 @@ import httpx
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from src.modules.market import anomaly_board_service, etf_index_rank_service
-from src.modules.market.anomaly_board_service import AnomalyBoardUnavailable
+from src.modules.market import etf_index_rank_service, market_breadth_service
+from src.modules.market.market_breadth_service import MarketBreadthUnavailable
 from src.platform.runtime.config import Settings
 from src.platform.notifications.notifier import get_global_proxy
 from src.platform.marketdata.collectors.discovery_collector import EastMoneyDiscoveryCollector
@@ -387,28 +387,18 @@ async def get_market_map_sector(industry: str = "", market: str = "CN"):
     return payload
 
 
-@router.get("/anomaly-boards")
-async def get_anomaly_boards(limit: int = 16, direction: str = "all"):
-    """异动板块云图:东财概念板块按异动分取前 N,并下钻到板块成分股。"""
+@router.get("/market-breadth")
+async def get_market_breadth():
+    """涨跌统计:东财全市场 A 股涨跌家数与涨跌幅分布。"""
 
-    if (direction or "all").strip().lower() not in anomaly_board_service.DIRECTIONS:
-        raise api_error(
-            400,
-            "anomaly_boards_direction_invalid",
-            f"不支持的异动方向: {direction}",
-        )
     try:
-        payload = await asyncio.to_thread(
-            anomaly_board_service.build_snapshot,
-            limit=limit,
-            direction=direction,
-        )
-    except AnomalyBoardUnavailable as e:
-        logger.warning(f"anomaly_boards unavailable: {e!r}")
-        raise api_error(503, "anomaly_boards_unavailable", "异动板块数据源不可用") from e
+        payload = await asyncio.to_thread(market_breadth_service.build_snapshot)
+    except MarketBreadthUnavailable as e:
+        logger.warning(f"market_breadth unavailable: {e!r}")
+        raise api_error(503, "market_breadth_unavailable", "涨跌统计数据源不可用") from e
     except Exception as e:
-        logger.warning(f"anomaly_boards failed: {type(e).__name__}: {e!r}")
-        raise api_error(503, "anomaly_boards_unavailable", "异动板块数据源不可用") from e
+        logger.warning(f"market_breadth failed: {type(e).__name__}: {e!r}")
+        raise api_error(503, "market_breadth_unavailable", "涨跌统计数据源不可用") from e
     return payload
 
 

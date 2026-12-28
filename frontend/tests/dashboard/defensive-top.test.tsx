@@ -11,7 +11,7 @@ vi.mock('@panwatch/api', () => ({
     portfolioSummary: vi.fn(), marketStatus: vi.fn(), brief: vi.fn(),
   },
   portfolioApi: { diagnostics: vi.fn(), benchmark: vi.fn() },
-  discoveryApi: { anomalyBoards: vi.fn(), etfIndexRank: vi.fn() },
+  discoveryApi: { marketBreadth: vi.fn(), etfIndexRank: vi.fn() },
   fetchAPI: vi.fn(),
 }))
 vi.mock('@panwatch/biz-ui/components/onboarding', () => ({ Onboarding: () => null }))

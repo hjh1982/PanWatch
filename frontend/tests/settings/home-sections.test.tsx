@@ -40,7 +40,7 @@ it('hides a homepage section and can restore all sections', async () => {
 it('allows hiding every section and shows the empty counter', async () => {
   render(<Harness />)
 
-  for (const id of ['组合速览', '指数走势', '大宗商品与宏观', '高股息三巨头', '异动板块', '跟踪指数涨跌榜', '盘前/盘后简报']) {
+  for (const id of ['组合速览', '指数走势', '大宗商品与宏观', '高股息三巨头', '涨跌统计', '跟踪指数涨跌榜', '盘前/盘后简报']) {
     await userEvent.click(screen.getByRole('switch', { name: id }))
   }
 
@@ -55,8 +55,20 @@ it('shows newly merged sections for storage saved before the merge', async () =>
 
   await waitFor(() => {
     expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || '[]'))
-      .toEqual(['portfolio', 'marketMap', 'etfIndexRank', 'brief'])
+      .toEqual(['portfolio', 'marketBreadth', 'etfIndexRank', 'brief'])
   })
-  expect(screen.getByRole('switch', { name: '异动板块' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: '涨跌统计' }).getAttribute('aria-checked')).toBe('true')
   expect(screen.getByRole('switch', { name: '跟踪指数涨跌榜' }).getAttribute('aria-checked')).toBe('true')
+})
+
+it('keeps the renamed market breadth section visible for older storage', async () => {
+  localStorage.setItem(DASHBOARD_SECTIONS_STORAGE_KEY, JSON.stringify(['portfolio', 'marketMap', 'brief']))
+
+  render(<Harness />)
+
+  await waitFor(() => {
+    expect(JSON.parse(localStorage.getItem(DASHBOARD_SECTIONS_STORAGE_KEY) || '[]'))
+      .toEqual(['portfolio', 'marketBreadth', 'etfIndexRank', 'brief'])
+  })
+  expect(screen.getByRole('switch', { name: '涨跌统计' }).getAttribute('aria-checked')).toBe('true')
 })

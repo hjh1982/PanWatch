@@ -18,7 +18,7 @@ import { Switch } from '@panwatch/base-ui/components/ui/switch'
 import { useTranslation } from 'react-i18next'
 import Sparkline from '@/components/Sparkline'
 import EtfIndexRank from '@/components/EtfIndexRank'
-import AnomalyBoardMap from '@/components/AnomalyBoardMap'
+import MarketBreadthCard from '@/components/MarketBreadthCard'
 import { formatNumber } from '@/i18n/format'
 import { marketSignTextClass } from '@/lib/market-colors'
 import type { DashboardSectionId } from '@/lib/dashboard-sections'
@@ -470,13 +470,8 @@ export default function DashboardPage() {
         />
       )}
 
-      {/* 异动板块云图 + 跟踪指数涨跌榜 */}
-      {showsSection('marketMap') && (
-        <AnomalyBoardMap
-          onSelectStock={(symbol, market, name) => openStock(symbol, market, name)}
-          heightClassName="h-[520px] w-full"
-        />
-      )}
+      {/* 东财涨跌统计 + 跟踪指数涨跌榜 */}
+      {showsSection('marketBreadth') && <MarketBreadthCard />}
       {showsSection('etfIndexRank') && <EtfIndexRank />}
 
         {/* 盘前/盘后简报 */}
