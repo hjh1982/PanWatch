@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import Sparkline from '@/components/Sparkline'
 import EtfIndexRank from '@/components/EtfIndexRank'
 import MarketBreadthCard from '@/components/MarketBreadthCard'
+import { IndustryBubblePanel } from '@/features/industry-bubbles/IndustryBubblePanel'
 import { formatNumber } from '@/i18n/format'
 import { marketSignTextClass } from '@/lib/market-colors'
 import type { DashboardSectionId } from '@/lib/dashboard-sections'
@@ -506,6 +507,14 @@ export default function DashboardPage() {
             )}
           </div>
         )}
+
+      {/* 行业气泡图(首页最底部) */}
+      <div className="mt-3">
+        <div className="mb-2 text-[13px] font-semibold text-foreground">
+          {t('p4.components.industryBubbles.title')}
+        </div>
+        <IndustryBubblePanel compact />
+      </div>
 
       <Suspense fallback={null}>
         {modal.open && (

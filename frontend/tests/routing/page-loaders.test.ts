@@ -14,6 +14,7 @@ describe('route page loaders', () => {
       'paperTrading',
       'assistant',
       'alerts',
+      'mainlines',
       'agents',
       'evaluations',
       'announcements',

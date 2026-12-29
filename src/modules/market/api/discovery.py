@@ -283,6 +283,84 @@ def _market_map_item(it) -> dict:
     }
 
 
+def _aggregate_industries(items: list[dict]) -> list[dict]:
+    """按东财二级行业聚合个股快照,供行业气泡图使用。
+
+    行业气泡:大小=总市值合计;颜色=市值加权涨跌幅;另带成交额、成分股数量、
+    领涨/领跌个股。缺失行业的个股归入「其他」,便于气泡图不丢标的。
+    """
+    groups: dict[str, list[dict]] = {}
+    for it in items:
+        name = (it.get("industry") or "").strip() or "其他"
+        groups.setdefault(name, []).append(it)
+
+    industries: list[dict] = []
+    for name, members in groups.items():
+        cap_sum = 0.0
+        weighted_pct = 0.0
+        weight_sum = 0.0
+        amount_sum = 0.0
+        up = down = flat = 0
+        for m in members:
+            cap = _to_number(m.get("total_market_value"))
+            pct = _to_number(m.get("change_pct"))
+            amt = _to_number(m.get("amount"))
+            if cap is not None and cap > 0:
+                cap_sum += cap
+                if pct is not None:
+                    weighted_pct += pct * cap
+                    weight_sum += cap
+            if amt is not None:
+                amount_sum += amt
+            if pct is not None:
+                if pct > 0.005:
+                    up += 1
+                elif pct < -0.005:
+                    down += 1
+                else:
+                    flat += 1
+
+        # 加权涨跌幅:有市值权重用市值加权;否则退化为简单平均。
+        if weight_sum > 0:
+            industry_pct = weighted_pct / weight_sum
+        else:
+            pcts = [_to_number(m.get("change_pct")) for m in members]
+            pcts = [p for p in pcts if p is not None]
+            industry_pct = sum(pcts) / len(pcts) if pcts else None
+
+        ranked = sorted(
+            members,
+            key=lambda x: _to_number(x.get("change_pct")) or -999.0,
+            reverse=True,
+        )
+        leaders = [
+            {"symbol": m.get("symbol"), "name": m.get("name"), "change_pct": m.get("change_pct")}
+            for m in ranked[:3]
+        ]
+        laggards = [
+            {"symbol": m.get("symbol"), "name": m.get("name"), "change_pct": m.get("change_pct")}
+            for m in ranked[-3:][::-1]
+        ]
+
+        industries.append(
+            {
+                "name": name,
+                "total_market_value": cap_sum or None,
+                "change_pct": round(industry_pct, 4) if industry_pct is not None else None,
+                "amount": amount_sum or None,
+                "count": len(members),
+                "up": up,
+                "down": down,
+                "flat": flat,
+                "leaders": leaders,
+                "laggards": laggards,
+            }
+        )
+
+    industries.sort(key=lambda x: x.get("total_market_value") or 0.0, reverse=True)
+    return industries
+
+
 @router.get("/market-map")
 async def get_market_map(market: str = "CN", limit: int = 400):
     """东财大盘星图:全市场涨跌家数 + 总市值前 N 的个股快照。"""
@@ -322,6 +400,62 @@ async def get_market_map(market: str = "CN", limit: int = 400):
 
     payload = {
         "items": items,
+        "stats": {
+            "total": snapshot.total,
+            "up": snapshot.up,
+            "flat": snapshot.flat,
+            "down": snapshot.down,
+            "amount": snapshot.amount,
+            "market_value": snapshot.market_value,
+            "amount_change": snapshot.amount_change,
+            "as_of": snapshot.as_of,
+        },
+    }
+    _cache_set(key, payload)
+    return payload
+
+
+@router.get("/industry-bubbles")
+async def get_industry_bubbles(market: str = "CN"):
+    """行业气泡图:全市场个股快照按东财二级行业聚合(大小=总市值,颜色=加权涨跌幅)。"""
+
+    market = _normalize_market(market)
+    if market != "CN":
+        raise api_error(400, "market_map_market_unsupported", "行业气泡图目前仅支持 A 股")
+
+    key = f"industry_bubbles:{market}"
+    cached = _cache_get(key, ttl_s=90)
+    if cached is not None:
+        return cached
+
+    proxy = _resolve_proxy() or None
+    collector = EastMoneyDiscoveryCollector(proxy=proxy)
+    try:
+        snapshot = await collector.fetch_market_map(market=market, limit=6000)
+    except (httpx.ConnectTimeout, httpx.ConnectError, httpx.ProxyError) as e:
+        logger.warning(f"industry bubbles connect timeout: {e!r}")
+        raise api_error(
+            503,
+            "market_map_timeout",
+            "行业气泡图数据源连接超时（可能需要配置代理 http_proxy）",
+        ) from e
+    except Exception as e:
+        logger.warning(f"industry bubbles failed: {type(e).__name__}: {e!r}")
+        raise api_error(503, "market_map_unavailable", "行业气泡图数据源不可用") from e
+
+    items = [
+        _market_map_item(it)
+        for it in snapshot.stocks
+        if it.symbol and it.total_market_value
+    ]
+    if not items:
+        raise api_error(503, "market_map_unavailable", "行业气泡图数据源不可用")
+
+    # 复用同一份全量快照给板块成分股下钻接口,避免二次抓取易抖动的行情源。
+    _cache_set(f"market_map_full:{market}", items)
+
+    payload = {
+        "industries": _aggregate_industries(items),
         "stats": {
             "total": snapshot.total,
             "up": snapshot.up,

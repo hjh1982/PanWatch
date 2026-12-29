@@ -298,3 +298,52 @@ def test_market_map_sector_route_requires_cn_and_industry(monkeypatch):
             assert getattr(exc, "detail", {}).get("code") == code
         else:
             raise AssertionError(f"expected 400 for {kwargs}")
+
+
+def test_aggregate_industries_weights_by_market_cap():
+    discovery = _route_module()
+    items = [
+        {"symbol": "600519", "name": "贵州茅台", "total_market_value": 3e11, "change_pct": 1.5, "amount": 5.5e9, "industry": "白酒Ⅱ"},
+        {"symbol": "600809", "name": "山西汾酒", "total_market_value": 1e11, "change_pct": 3.5, "amount": 2.0e9, "industry": "白酒Ⅱ"},
+        {"symbol": "000001", "name": "平安银行", "total_market_value": 5e10, "change_pct": -0.5, "amount": 2e9, "industry": "银行Ⅱ"},
+        {"symbol": "000002", "name": "无行业", "total_market_value": 8e10, "change_pct": 0.2, "amount": 1e9, "industry": None},
+    ]
+
+    industries = discovery._aggregate_industries(items)
+    by_name = {ind["name"]: ind for ind in industries}
+
+    # 白酒Ⅱ 加权涨跌幅 = (1.5*3e11 + 3.5*1e11) / 4e11 = 2.0
+    baijiu = by_name["白酒Ⅱ"]
+    assert baijiu["total_market_value"] == 4e11
+    assert abs(baijiu["change_pct"] - 2.0) < 1e-6
+    assert baijiu["count"] == 2
+    assert (baijiu["up"], baijiu["down"], baijiu["flat"]) == (2, 0, 0)
+    assert baijiu["amount"] == 7.5e9
+    assert baijiu["leaders"][0]["symbol"] == "600809"
+    assert baijiu["laggards"][0]["symbol"] == "600519"
+
+    bank = by_name["银行Ⅱ"]
+    assert bank["change_pct"] == -0.5
+    assert (bank["up"], bank["down"], bank["flat"]) == (0, 1, 0)
+
+    # 缺失行业归入「其他」
+    other = by_name["其他"]
+    assert other["count"] == 1
+    assert other["change_pct"] == 0.2
+
+    # 按总市值降序:白酒Ⅱ(4e11) > 其他(8e10) > 银行Ⅱ(5e10)
+    assert [ind["name"] for ind in industries] == ["白酒Ⅱ", "其他", "银行Ⅱ"]
+
+
+def test_industry_bubbles_route_rejects_non_cn(monkeypatch):
+    discovery = _route_module()
+    discovery._cache.clear()
+    monkeypatch.setattr(discovery, "_resolve_proxy", lambda: "")
+    try:
+        asyncio.run(discovery.get_industry_bubbles(market="HK"))
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 400
+        assert getattr(exc, "detail", {}).get("code") == "market_map_market_unsupported"
+    else:
+        raise AssertionError("expected 400")
+

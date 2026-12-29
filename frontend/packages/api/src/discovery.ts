@@ -31,6 +31,58 @@ export interface HotBoardItem {
   turnover: number | null
 }
 
+export interface IndustryBubbleLeader {
+  symbol: string | null
+  name: string | null
+  change_pct: number | null
+}
+
+export interface IndustryBubbleItem {
+  name: string
+  total_market_value: number | null
+  change_pct: number | null
+  amount: number | null
+  count: number
+  up: number
+  down: number
+  flat: number
+  leaders: IndustryBubbleLeader[]
+  laggards: IndustryBubbleLeader[]
+}
+
+export interface BubbleStats {
+  total: number
+  up: number
+  flat: number
+  down: number
+  amount: number | null
+  market_value: number | null
+  amount_change: number | null
+  as_of: number | null
+}
+
+export interface IndustryBubbleSnapshot {
+  industries: IndustryBubbleItem[]
+  stats: BubbleStats
+}
+
+export interface MarketMapItem {
+  symbol: string
+  market: string
+  name: string
+  price: number | null
+  change_pct: number | null
+  total_market_value: number | null
+  industry: string | null
+  change_amount: number | null
+  amount: number | null
+}
+
+export interface MarketMapSnapshot {
+  items: MarketMapItem[]
+  stats: BubbleStats
+}
+
 export interface MarketBreadthBucket {
   /** 涨跌幅百分点：-11 跌停、-10..-1 跌幅档、0 平盘、1..10 涨幅档、11 涨停 */
   pct: number
@@ -130,6 +182,24 @@ export const discoveryApi = {
       withQuery(`/discovery/boards/${encodeURIComponent(boardCode)}/stocks`, {
         mode: params?.mode,
         limit: params?.limit,
+      })
+    ),
+
+  industryBubbles: (params?: { market?: 'CN' }) =>
+    fetchAPI<IndustryBubbleSnapshot>(
+      withQuery('/discovery/industry-bubbles', { market: params?.market })
+    ),
+
+  marketMap: (params?: { market?: 'CN'; limit?: number }) =>
+    fetchAPI<MarketMapSnapshot>(
+      withQuery('/discovery/market-map', { market: params?.market, limit: params?.limit })
+    ),
+
+  sectorStocks: (industry: string, params?: { market?: 'CN' }) =>
+    fetchAPI<{ items: MarketMapItem[]; count: number }>(
+      withQuery('/discovery/market-map/sector', {
+        industry,
+        market: params?.market,
       })
     ),
 }
