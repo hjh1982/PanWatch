@@ -2319,6 +2319,41 @@ describe('ETF share tracker page', () => {
     expect(calls.some((path) => path.includes('group=plannedDemo'))).toBe(false)
   })
 
+  it('refreshes the US compare view the user is looking at when refreshing all', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(await screen.findByRole('button', { name: '近 1 年' }))
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]).includes('/us-compare') &&
+              String(call[0]).includes('range=1y'),
+          ),
+      ).toBe(true),
+    )
+    vi.mocked(fetchAPI).mockClear()
+
+    await user.click(screen.getByRole('button', { name: '刷新全部' }))
+
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]).includes('/us-compare') &&
+              String(call[0]).includes('range=1y') &&
+              String(call[0]).includes('refresh=1'),
+          ),
+      ).toBe(true),
+    )
+  })
+
   it('keeps refreshing the remaining tabs when one group fails', async () => {
     const user = userEvent.setup()
     vi.mocked(fetchAPI).mockImplementation(((path: string) => {

@@ -77,7 +77,7 @@ def test_load_group_curve_us_compare_uses_default_symbols(monkeypatch):
 
 
 def test_refresh_all_covers_available_groups_and_isolates_failures(monkeypatch):
-    """刷新全部覆盖每个可用分组；单组失败不中断，其余组继续刷新。"""
+    """刷新全部覆盖每个在用分组（跳过已下线分组）；单组失败不中断，其余组继续刷新。"""
     db = _FakeDb()
     attempted = []
 
@@ -90,8 +90,13 @@ def test_refresh_all_covers_available_groups_and_isolates_failures(monkeypatch):
     monkeypatch.setattr(statistics_refresh, "load_group_curve", fake_load)
     summary = statistics_refresh.refresh_all(db, 120)
 
-    expected = [group.id for group in etf_share_service.GROUPS if group.available]
+    expected = [
+        group.id
+        for group in etf_share_service.GROUPS
+        if group.available and group.id not in etf_share_service.RETIRED_GROUP_IDS
+    ]
     assert [item[0] for item in attempted] == expected
+    assert "globalCoal" not in [item[0] for item in attempted]
     assert all(item[2] is True for item in attempted)
     full_ids = {item[0] for item in attempted if item[3]}
     assert full_ids == statistics_refresh.FULL_HISTORY_GROUP_IDS

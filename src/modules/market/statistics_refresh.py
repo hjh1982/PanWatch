@@ -141,7 +141,11 @@ def load_group_curve(
 def refresh_all(db: Session, days: int = DEFAULT_DAYS) -> dict[str, Any]:
     """顺序强制刷新全部可用分组，单组失败只记录，不影响其余分组。"""
     started = time.monotonic()
-    groups = [group for group in etf_share_service.GROUPS if group.available]
+    groups = [
+        group
+        for group in etf_share_service.GROUPS
+        if group.available and group.id not in etf_share_service.RETIRED_GROUP_IDS
+    ]
     refreshed: list[str] = []
     failed: dict[str, str] = {}
     for group in groups:

@@ -317,6 +317,8 @@ GROUPS: tuple[GroupDef, ...] = (
         accent="#dc2626",
     ),
 )
+# 已从「统计数据」目录下线的分组：数据与接口保留，但不再参与批量刷新/统计。
+RETIRED_GROUP_IDS: frozenset[str] = frozenset({"globalCoal"})
 _GROUP_BY_ID = {group.id: group for group in GROUPS}
 _KNOWN_CODES = frozenset(fund.code for group in GROUPS for fund in group.funds)
 _SZSE_CODES = frozenset(

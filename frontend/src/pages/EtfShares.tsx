@@ -9124,19 +9124,20 @@ function EtfSharesPage() {
     let done = 0
     for (const group of targets) {
       try {
-        if (group.id === 'usCompare') {
-          if (groupId === 'usCompare') {
-            setUsCompareRefreshSignal((current) => current + 1)
-          } else {
-            await etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true)
-          }
-        } else if (group.id === INDEX_ETF_GROUP_ID) {
+        if (group.id === INDEX_ETF_GROUP_ID) {
+          // 停在本页时，由「美股收益对比」按自己当前选择的标的/区间强制重取，避免只刷新默认视图。
+          const onThisTab = groupId === INDEX_ETF_GROUP_ID
           await Promise.all([
             ...INDEX_ETF_MEMBER_IDS.map((id) =>
               etfSharesApi.refresh(id, days, false),
             ),
-            etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true),
+            onThisTab
+              ? Promise.resolve(null)
+              : etfSharesApi.usCompare(US_COMPARE_DEFAULT_SYMBOLS, 'ytd', true),
           ])
+          if (onThisTab) {
+            setUsCompareRefreshSignal((current) => current + 1)
+          }
         } else if (group.id === COAL_GROUP_ID) {
           await Promise.all(
             COAL_MEMBER_IDS.map((id) =>
@@ -9185,7 +9186,7 @@ function EtfSharesPage() {
     } else {
       toast(t('etfShares.refreshAllDone', { count: targets.length }), 'success')
     }
-    if (groupId !== 'usCompare' && groupId !== 'broadEtf') {
+    if (groupId !== 'broadEtf') {
       refreshIntent.current = false
       setReloadToken((current) => current + 1)
     }
