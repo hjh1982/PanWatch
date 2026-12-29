@@ -694,6 +694,7 @@ export const configuration = {
       market: '市场',
       broad: '指数 ETF',
       industry: '行业',
+      event: '事件',
       other: '其它',
     },
     groups: {
@@ -727,6 +728,8 @@ export const configuration = {
       hydropower: '水电',
       threeGorges: '三峡水库水位',
       hogCycle: '生猪',
+      cashOption: '现金选择权',
+      buyback: '回购注销',
     },
     hs300: {
       subtitle: '沪深交易所 · 基金规模（清算后数据）',

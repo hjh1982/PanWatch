@@ -33,13 +33,15 @@ import {
 import { useToast } from '@panwatch/base-ui/components/ui/toast'
 import { marketColorWithAlpha, marketSignTextClass } from '@/lib/market-colors'
 import { BroadEtfMonitor } from '@/features/broad-etf/BroadEtfMonitor'
+import BuybackCancelPanel from '@/components/BuybackCancelPanel'
+import CashOptionPanel from '@/components/CashOptionPanel'
 
 interface FundMeta {
   code: string
   name: string
 }
 
-const CATEGORY_ORDER = ['market', 'broad', 'industry', 'other'] as const
+const CATEGORY_ORDER = ['market', 'broad', 'industry', 'event', 'other'] as const
 type GroupCategory = (typeof CATEGORY_ORDER)[number]
 
 interface GroupMeta {
@@ -519,6 +521,8 @@ const GROUP_LABEL_KEYS = {
   hydropower: 'etfShares.groups.hydropower',
   threeGorges: 'etfShares.groups.threeGorges',
   hogCycle: 'etfShares.groups.hogCycle',
+  cashOption: 'etfShares.groups.cashOption',
+  buyback: 'etfShares.groups.buyback',
 } as const
 const CHART_WIDTH = 880
 const CHART_HEIGHT = 300
@@ -540,6 +544,10 @@ const THREE_GORGES_GROUP_ID = 'threeGorges'
 // 指数 ETF 分类下的份额分组与美股收益对比合并为同一「指数ETF」标签页。
 const INDEX_ETF_GROUP_ID = 'indexEtf'
 const US_COMPARE_GROUP_ID = 'usCompare'
+// 现金选择权 / 回购注销：由「机会」页迁入，作为「事件」分类下的独立标签页。
+const CASH_OPTION_GROUP_ID = 'cashOption'
+const BUYBACK_GROUP_ID = 'buyback'
+const EVENT_GROUP_IDS = new Set<string>([CASH_OPTION_GROUP_ID, BUYBACK_GROUP_ID])
 const INDEX_ETF_MEMBER_IDS = [
   'hs300',
   'sz50',
@@ -8490,7 +8498,9 @@ function EtfSharesPage() {
         ? t('etfShares.categories.broad')
         : category === 'industry'
           ? t('etfShares.categories.industry')
-          : t('etfShares.categories.other')
+          : category === 'event'
+            ? t('etfShares.categories.event')
+            : t('etfShares.categories.other')
 
   useEffect(() => {
     let cancelled = false
@@ -8529,7 +8539,8 @@ function EtfSharesPage() {
     if (
       planned ||
       groupId === 'usCompare' ||
-      groupId === 'broadEtf'
+      groupId === 'broadEtf' ||
+      EVENT_GROUP_IDS.has(groupId)
     ) {
       setLoading(false)
       setFilling(false)
@@ -8735,6 +8746,25 @@ function EtfSharesPage() {
         funds: [],
       })
     }
+    // 「事件」分类：现金选择权与回购注销由公告驱动，数据由各自面板自行获取与刷新。
+    result.push(
+      {
+        id: CASH_OPTION_GROUP_ID,
+        label: t('etfShares.groups.cashOption'),
+        category: 'event',
+        available: true,
+        accent: '#0d9488',
+        funds: [],
+      },
+      {
+        id: BUYBACK_GROUP_ID,
+        label: t('etfShares.groups.buyback'),
+        category: 'event',
+        available: true,
+        accent: '#9333ea',
+        funds: [],
+      },
+    )
     return result
   })()
   const activeGroup = visibleGroups.find((group) => group.id === groupId) ?? null
@@ -8767,7 +8797,13 @@ function EtfSharesPage() {
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
   const isUsCompareGroup = activeGroup?.id === 'usCompare'
   const isBroadEtfGroup = activeGroup?.id === 'broadEtf'
-  const pageTitle = isIndexEtfGroup
+  const isCashOptionGroup = activeGroup?.id === CASH_OPTION_GROUP_ID
+  const isBuybackGroup = activeGroup?.id === BUYBACK_GROUP_ID
+  const pageTitle = isCashOptionGroup
+    ? t('etfShares.groups.cashOption')
+    : isBuybackGroup
+      ? t('etfShares.groups.buyback')
+      : isIndexEtfGroup
     ? t('etfShares.indexEtf.title')
     : isCoalMergedGroup
       ? t('etfShares.coalMerged.title')
@@ -8822,7 +8858,9 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.title')
                     : t('etfShares.title')
-  const pageBadge = isIndexEtfGroup
+  const pageBadge = isCashOptionGroup || isBuybackGroup
+    ? t('etfShares.categories.event')
+    : isIndexEtfGroup
     ? t('etfShares.indexEtf.badge')
     : isCoalMergedGroup
       ? t('etfShares.coalMerged.badge')
@@ -8877,7 +8915,11 @@ function EtfSharesPage() {
                   : isMarginGroup
                     ? t('etfShares.margin.badge')
                     : t('etfShares.badge')
-  const pageSubtitle = isIndexEtfGroup
+  const pageSubtitle = isCashOptionGroup
+    ? t('opportunities.cashOption.subtitle')
+    : isBuybackGroup
+      ? t('opportunities.buyback.subtitle')
+      : isIndexEtfGroup
     ? t('etfShares.indexEtf.subtitle')
     : isCoalMergedGroup
       ? t('etfShares.coalMerged.subtitle')
@@ -9116,7 +9158,9 @@ function EtfSharesPage() {
 
   const refreshAll = async () => {
     if (refreshingAll) return
-    const targets = visibleGroups.filter((group) => group.available !== false)
+    const targets = visibleGroups.filter(
+      (group) => group.available !== false && !EVENT_GROUP_IDS.has(group.id),
+    )
     if (targets.length === 0) return
     setRefreshingAll(true)
     setRefreshAllProgress({ done: 0, total: targets.length })
@@ -9314,7 +9358,10 @@ function EtfSharesPage() {
                   <p className="mt-1 text-[12px] text-muted-foreground md:text-[13px]">
                     {pageSubtitle}
                   </p>
-                  {!isUsCompareGroup && !isBroadEtfGroup && (
+                  {!isUsCompareGroup &&
+                    !isBroadEtfGroup &&
+                    !isCashOptionGroup &&
+                    !isBuybackGroup && (
                     <p className="mt-0.5 text-[11px] text-muted-foreground/80">
                       {updatedLine}
                       {updatedCount}
@@ -9340,7 +9387,9 @@ function EtfSharesPage() {
                 !isGoldReservesGroup &&
                 !isScfiGroup &&
                 !isHydropowerGroup &&
-                !isHogCycleGroup && (
+                !isHogCycleGroup &&
+                !isCashOptionGroup &&
+                !isBuybackGroup && (
                 <Select
                   value={String(days)}
                   onValueChange={(value) => setDays(Number(value))}
@@ -9361,7 +9410,10 @@ function EtfSharesPage() {
                   </SelectContent>
                 </Select>
               )}
-              {!isUsCompareGroup && !isBroadEtfGroup && (
+              {!isUsCompareGroup &&
+                !isBroadEtfGroup &&
+                !isCashOptionGroup &&
+                !isBuybackGroup && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -9372,22 +9424,24 @@ function EtfSharesPage() {
                   {t('etfShares.refresh')}
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void refreshAll()}
-                disabled={refreshingAll || loading}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshingAll ? 'animate-spin' : ''}`}
-                />
-                {refreshAllProgress
-                  ? t('etfShares.refreshingAll', {
-                      done: refreshAllProgress.done,
-                      total: refreshAllProgress.total,
-                    })
-                  : t('etfShares.refreshAll')}
-              </Button>
+              {!isCashOptionGroup && !isBuybackGroup && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void refreshAll()}
+                  disabled={refreshingAll || loading}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${refreshingAll ? 'animate-spin' : ''}`}
+                  />
+                  {refreshAllProgress
+                    ? t('etfShares.refreshingAll', {
+                        done: refreshAllProgress.done,
+                        total: refreshAllProgress.total,
+                      })
+                    : t('etfShares.refreshAll')}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -9460,6 +9514,10 @@ function EtfSharesPage() {
             <BroadEtfMonitor refreshSignal={broadEtfRefreshSignal} />
           ) : isUsCompareGroup ? (
             <UsCompareDashboard refreshSignal={usCompareRefreshSignal} />
+          ) : isCashOptionGroup ? (
+            <CashOptionPanel />
+          ) : isBuybackGroup ? (
+            <BuybackCancelPanel />
           ) : loading ? (
             <section className="card flex h-[320px] items-center justify-center gap-2 text-[13px] text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />

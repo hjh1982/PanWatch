@@ -5,6 +5,12 @@ import { fetchAPI } from '@panwatch/api/client'
 import EtfSharesPage from '@/pages/EtfShares'
 
 vi.mock('@panwatch/api/client', () => ({ fetchAPI: vi.fn() }))
+vi.mock('@/components/CashOptionPanel', () => ({
+  default: () => <div>现金选择权面板</div>,
+}))
+vi.mock('@/components/BuybackCancelPanel', () => ({
+  default: () => <div>回购注销面板</div>,
+}))
 
 const catalog = {
   default_group: 'hs300',
@@ -2317,6 +2323,19 @@ describe('ETF share tracker page', () => {
       ).toBe(true)
     }
     expect(calls.some((path) => path.includes('group=plannedDemo'))).toBe(false)
+  })
+
+  it('hosts the cash option and buyback event tabs', async () => {
+    const user = userEvent.setup()
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getAllByRole('button', { name: '现金选择权' })[0])
+    expect(await screen.findByText('现金选择权面板')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '刷新全部' })).toBeNull()
+
+    await user.click(screen.getAllByRole('button', { name: '回购注销' })[0])
+    expect(await screen.findByText('回购注销面板')).toBeTruthy()
   })
 
   it('refreshes the US compare view the user is looking at when refreshing all', async () => {

@@ -697,6 +697,7 @@ export const configuration = {
       market: 'Market',
       broad: 'Index ETF',
       industry: 'Industries',
+      event: 'Events',
       other: 'Other',
     },
     groups: {
@@ -730,6 +731,8 @@ export const configuration = {
       hydropower: 'Hydropower',
       threeGorges: 'Three Gorges water level',
       hogCycle: 'Hogs',
+      cashOption: 'Cash option',
+      buyback: 'Buyback cancellation',
     },
     hs300: {
       subtitle: 'SSE & SZSE · fund scale (post-settlement)',
