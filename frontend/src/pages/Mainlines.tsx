@@ -83,6 +83,7 @@ export default function MainlinesPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [selectedDay, setSelectedDay] = useState<MainlineDay | null>(null)
 
   useEffect(() => {
@@ -102,6 +103,18 @@ export default function MainlinesPage() {
       })
     return () => controller.abort()
   }, [viewMonth, reloadKey])
+
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    try {
+      await mainlinesApi.refreshMonth(viewMonth)
+      setReloadKey(key => key + 1)
+    } catch {
+      setLoadError(true)
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   const handleShiftMonth = (delta: number) => {
     setViewMonth(prev => shiftMonth(prev, delta))
@@ -168,10 +181,10 @@ export default function MainlinesPage() {
               size="sm"
               className="h-8 px-2"
               aria-label={t('actions.refresh')}
-              disabled={loading}
-              onClick={() => setReloadKey(key => key + 1)}
+              disabled={loading || refreshing}
+              onClick={handleRefresh}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
             </Button>
           </div>
         </div>

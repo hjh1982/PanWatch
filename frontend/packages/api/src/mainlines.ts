@@ -32,7 +32,27 @@ export interface MainlineMonthPayload {
   days: MainlineDay[]
 }
 
+export interface MainlineRefreshResult {
+  trade_date?: string
+  month?: string
+  days: string[]
+  board_count: number
+  updated: number
+}
+
 export const mainlinesApi = {
   month: (month: string, signal?: AbortSignal) =>
     fetchAPI<MainlineMonthPayload>(`/market-mainlines/month?month=${encodeURIComponent(month)}`, { signal }),
+  refresh: (day?: string) =>
+    fetchAPI<MainlineRefreshResult>('/market-mainlines/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ day: day ?? null }),
+      timeoutMs: 180000,
+    }),
+  refreshMonth: (month: string) =>
+    fetchAPI<MainlineRefreshResult>('/market-mainlines/refresh-month', {
+      method: 'POST',
+      body: JSON.stringify({ month }),
+      timeoutMs: 300000,
+    }),
 }

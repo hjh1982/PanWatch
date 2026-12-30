@@ -621,24 +621,29 @@ class MainlineUnavailable(RuntimeError):
     """东财数据源不可用，本次主线未更新。"""
 
 
-def refresh_latest_day(now: datetime | None = None) -> dict:
-    """计算并写入最新可评分交易日的主线；只算当天，不做历史回填。"""
-    day = latest_scorable_date(now)
-    trade_date = day.isoformat()
-    beg = refresh_start(day).strftime("%Y%m%d")
-    end_text = day.strftime("%Y%m%d")
+def _resolve_session(db: Session | None = None) -> tuple[Session | None, Session]:
+    """返回 (自建会话, 使用会话)；自建会话由调用方关闭。"""
+    if db is not None:
+        return None, db
+    session = SessionLocal()
+    return session, session
 
+
+def _load_boards_series(beg: date, end: date) -> dict[str, dict]:
+    """拉取板块列表与区间日线，返回可用板块序列；数据源不可用抛 MainlineUnavailable。"""
     boards = fetch_concept_boards()
     if not boards:
         raise MainlineUnavailable("无法获取东财概念板块列表")
 
+    beg_text = beg.strftime("%Y%m%d")
+    end_text = end.strftime("%Y%m%d")
     series: dict[str, dict] = {}
     ok = 0
     consecutive = 0
     for index, board in enumerate(boards, start=1):
         if index > 1 and (index - 1) % _PAUSE_EVERY == 0:
             time.sleep(_PAUSE_SECONDS)
-        bars = fetch_board_klines(board["code"], beg, end_text)
+        bars = fetch_board_klines(board["code"], beg_text, end_text)
         if bars:
             ok += 1
             consecutive = 0
@@ -650,20 +655,32 @@ def refresh_latest_day(now: datetime | None = None) -> dict:
             continue
         consecutive += 1
         if consecutive >= _CONSECUTIVE_ERRORS_LIMIT:
-            raise MainlineUnavailable("东财板块日线接口连续失败，今日主线未更新")
+            raise MainlineUnavailable("东财板块日线接口连续失败，主线未更新")
 
     if ok == 0 or ok < len(boards) * _MIN_BOARDS_RATIO:
-        raise MainlineUnavailable(f"东财板块日线仅成功 {ok}/{len(boards)} 个，今日主线未更新")
+        raise MainlineUnavailable(f"东财板块日线仅成功 {ok}/{len(boards)} 个，主线未更新")
+    return series
 
+
+def refresh_day(
+    day: date | None = None,
+    now: datetime | None = None,
+    db: Session | None = None,
+) -> dict:
+    """计算并写入指定交易日的主线；day 为空时取最新可评分交易日。"""
+    day = day or latest_scorable_date(now)
+    trade_date = day.isoformat()
+    series = _load_boards_series(refresh_start(day), day)
     result = compute_days(series, [trade_date]).get(trade_date) or {}
     if not result.get("board_count"):
-        raise MainlineUnavailable("当日没有可用的板块日线，今日主线未更新")
+        raise MainlineUnavailable("当日没有可用的板块日线，主线未更新")
 
-    db = SessionLocal()
+    own_db, session = _resolve_session(db)
     try:
-        save_days(db, {trade_date: result})
+        save_days(session, {trade_date: result})
     finally:
-        db.close()
+        if own_db is not None:
+            own_db.close()
     logger.info(
         "[主线日历] %s 已更新：板块 %s 个，主线 %s 条",
         trade_date,
@@ -671,6 +688,51 @@ def refresh_latest_day(now: datetime | None = None) -> dict:
         len(result.get("items") or []),
     )
     return {"trade_date": trade_date, **result}
+
+
+def refresh_dates(dates: list[date], db: Session | None = None) -> dict:
+    """按日期列表回填主线（共用一轮板块/日线取数）；日线中缺失的日期不写库。"""
+    unique = sorted({d for d in dates if isinstance(d, date)})
+    if not unique:
+        return {"days": [], "board_count": 0, "updated": 0}
+
+    beg = min(refresh_start(d) for d in unique)
+    end = max(unique)
+    series = _load_boards_series(beg, end)
+    target = [d.isoformat() for d in unique]
+    results = {k: v for k, v in compute_days(series, target).items() if v.get("board_count")}
+
+    own_db, session = _resolve_session(db)
+    try:
+        updated = save_days(session, results)
+    finally:
+        if own_db is not None:
+            own_db.close()
+    board_count = next(iter(results.values())).get("board_count", 0) if results else 0
+    logger.info("[主线日历] 回填 %s 天：板块 %s 个", len(results), board_count)
+    return {"days": sorted(results.keys()), "board_count": board_count, "updated": updated}
+
+
+def refresh_month(month: str, now: datetime | None = None, db: Session | None = None) -> dict:
+    """回填指定月份的交易日主线；当前月只算到最新可评分日。"""
+    year, mon = _parse_month(month)
+    month_start = date(year, mon, 1)
+    month_end = _month_end(year, mon)
+    local_now = now or _local_now()
+    today = latest_scorable_date(local_now)
+    if month_start > today:
+        return {"month": f"{year:04d}-{mon:02d}", "days": [], "board_count": 0, "updated": 0}
+    end = min(month_end, today)
+
+    dates = [date.fromisoformat(d) for d in trading_days_between(month_start, end)]
+    out = refresh_dates(dates, db=db)
+    out["month"] = f"{year:04d}-{mon:02d}"
+    return out
+
+
+def refresh_latest_day(now: datetime | None = None) -> dict:
+    """兼容旧入口：计算并写入最新可评分交易日。"""
+    return refresh_day(None, now=now)
 
 
 class MainlineScheduler:

@@ -88,6 +88,9 @@ function makePayload(overrides: Partial<MainlineMonthPayload> = {}): MainlineMon
 function mockMonth(payload: MainlineMonthPayload) {
   mockedFetchAPI.mockImplementation((path: string) => {
     if (path.startsWith('/market-mainlines/month')) return Promise.resolve(payload)
+    if (path === '/market-mainlines/refresh-month') {
+      return Promise.resolve({ month: payload.month, days: [], board_count: 1, updated: 1 })
+    }
     return Promise.reject(new Error('unexpected request'))
   })
 }
@@ -151,6 +154,29 @@ describe('MainlinesPage', () => {
     await waitFor(() => {
       expect(mockedFetchAPI).toHaveBeenCalledWith(
         `/market-mainlines/month?month=${previousMonth(currentMonth)}`,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      )
+    })
+  })
+
+  it('点击刷新按钮先回填当前月再重新拉取', async () => {
+    mockMonth(makePayload())
+    const user = userEvent.setup()
+
+    render(<MainlinesPage />)
+
+    await screen.findByText('减速器')
+    await user.click(screen.getByRole('button', { name: '刷新当前月' }))
+
+    await waitFor(() => {
+      expect(mockedFetchAPI).toHaveBeenCalledWith(
+        '/market-mainlines/refresh-month',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ month: currentMonth }) }),
+      )
+    })
+    await waitFor(() => {
+      expect(mockedFetchAPI).toHaveBeenCalledWith(
+        `/market-mainlines/month?month=${currentMonth}`,
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       )
     })

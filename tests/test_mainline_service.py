@@ -225,6 +225,47 @@ def test_当日刷新在日线连续失败时标记不可用(monkeypatch):
         service.refresh_latest_day()
 
 
+def test_刷新指定交易日并写库(db, monkeypatch):
+    monkeypatch.setattr(service, "fetch_concept_boards", lambda: [{"code": "BK1158", "name": "减速器"}])
+    bars = [
+        {"date": f"2026-12-{15 + i:02d}", "close": 100.0 + i, "amount": 100.0, "turnover": 1.0}
+        for i in range(8)
+    ]
+    bars.append({"date": "2026-12-24", "close": 112.0, "amount": 260.0, "turnover": 2.6})
+    monkeypatch.setattr(service, "fetch_board_klines", lambda code, beg, end: bars)
+
+    result = service.refresh_day(date(2026, 12, 24), db=db)
+
+    assert result["trade_date"] == "2026-12-24"
+    assert service.month_payload(db, "2026-12", datetime(2026, 12, 24, 16, 0))["covered_days"] == 1
+
+
+def test_回填整月只写日线中存在的交易日(db, monkeypatch):
+    fixed_now = datetime(2026, 12, 25, 16, 0)
+    monkeypatch.setattr(service, "fetch_concept_boards", lambda: [{"code": "BK1158", "name": "减速器"}])
+    bars = [
+        {"date": f"2026-12-{19 + i:02d}", "close": 100.0 + i, "amount": 100.0, "turnover": 1.0}
+        for i in range(5)
+    ]
+    bars.append({"date": "2026-12-24", "close": 112.0, "amount": 260.0, "turnover": 2.6})
+    monkeypatch.setattr(service, "fetch_board_klines", lambda code, beg, end: bars)
+
+    result = service.refresh_month("2026-12", now=fixed_now, db=db)
+
+    assert result["month"] == "2026-12"
+    assert result["days"] == ["2026-12-24"]
+    payload = service.month_payload(db, "2026-12", fixed_now)
+    assert payload["covered_days"] == 1
+    assert payload["mainline_days"] == 1
+
+
+def test_回填空区间返回空结果(db, monkeypatch):
+    fixed_now = datetime(2026, 12, 25, 16, 0)
+    result = service.refresh_month("2027-01", now=fixed_now, db=db)
+    assert result["days"] == []
+    assert result["updated"] == 0
+
+
 def test_当日刷新只写入最新交易日(db, monkeypatch):
     monkeypatch.setattr(service, "latest_scorable_date", lambda now=None: date(2026, 12, 24))
     monkeypatch.setattr(service, "fetch_concept_boards", lambda: [{"code": "BK1158", "name": "减速器"}])
@@ -256,4 +297,45 @@ def test_月度接口(db, monkeypatch):
     assert response.status_code == 200
     assert response.json()["month"] == "2026-12"
     assert client.get("/api/market-mainlines/month?month=2026-13").status_code == 400
+
+
+def test_刷新当日与回填整月接口(db, monkeypatch):
+    fixed_now = datetime(2026, 12, 25, 16, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    monkeypatch.setattr(service, "_local_now", lambda: fixed_now)
+    monkeypatch.setattr(service, "fetch_concept_boards", lambda: [{"code": "BK1158", "name": "减速器"}])
+    bars = [
+        {"date": f"2026-12-{15 + i:02d}", "close": 100.0 + i, "amount": 100.0, "turnover": 1.0}
+        for i in range(8)
+    ]
+    bars.append({"date": "2026-12-24", "close": 112.0, "amount": 260.0, "turnover": 2.6})
+    monkeypatch.setattr(service, "fetch_board_klines", lambda code, beg, end: bars)
+
+    app = FastAPI()
+    app.include_router(mainlines_api.router, prefix="/api/market-mainlines")
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app)
+
+    day_response = client.post("/api/market-mainlines/refresh", json={"day": "2026-12-24"})
+    assert day_response.status_code == 200
+    assert day_response.json()["trade_date"] == "2026-12-24"
+
+    month_response = client.post("/api/market-mainlines/refresh-month", json={"month": "2026-12"})
+    assert month_response.status_code == 200
+    assert month_response.json()["month"] == "2026-12"
+
+    assert client.post("/api/market-mainlines/refresh-month", json={"month": "2026-13"}).status_code == 400
+
+
+def test_刷新接口数据源不可用返回503(db, monkeypatch):
+    monkeypatch.setattr(service, "latest_scorable_date", lambda now=None: date(2026, 12, 24))
+    monkeypatch.setattr(service, "fetch_concept_boards", lambda: [])
+
+    app = FastAPI()
+    app.include_router(mainlines_api.router, prefix="/api/market-mainlines")
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app)
+
+    response = client.post("/api/market-mainlines/refresh", json={})
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "mainline_source_unavailable"
 
