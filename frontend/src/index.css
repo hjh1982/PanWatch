@@ -152,3 +152,16 @@
     display: none;
   }
 }
+
+.bubble-up-halo {
+  animation: bubble-breathe 2.2s ease-in-out infinite alternate;
+}
+
+@keyframes bubble-breathe {
+  from { opacity: 0.12; }
+  to { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble-up-halo { animation: none; }
+}

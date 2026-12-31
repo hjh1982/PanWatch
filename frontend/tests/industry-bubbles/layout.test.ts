@@ -64,4 +64,17 @@ describe('packBubbles', () => {
       }
     }
   })
+
+  it('keeps bubbles inside a custom split-column viewport', () => {
+    const colW = VIEW_W / 2
+    const colH = VIEW_H - 44
+    const bubbles = packBubbles(nodes, { viewW: colW, viewH: colH, centerX: colW / 2, centerY: colH / 2 })
+    expect(bubbles).toHaveLength(nodes.length)
+    for (const b of bubbles) {
+      expect(b.x).toBeGreaterThanOrEqual(b.r)
+      expect(b.x).toBeLessThanOrEqual(colW - b.r)
+      expect(b.y).toBeGreaterThanOrEqual(b.r)
+      expect(b.y).toBeLessThanOrEqual(colH - b.r)
+    }
+  })
 })

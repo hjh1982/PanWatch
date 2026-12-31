@@ -41,6 +41,7 @@ export function IndustryBubblePanel({ compact = false }: IndustryBubblePanelProp
   const [stocksLoading, setStocksLoading] = useState(false)
 
   const [modal, setModal] = useState<{ symbol: string; name: string } | null>(null)
+  const [viewMode, setViewMode] = useState<'mixed' | 'split'>('mixed')
 
   const loadIndustries = useCallback(async () => {
     setLoading(true)
@@ -132,6 +133,22 @@ export function IndustryBubblePanel({ compact = false }: IndustryBubblePanelProp
           <RefreshCw className="h-3 w-3" />
           {tr('refresh')}
         </button>
+        <div className="inline-flex items-center gap-0.5 rounded-md border border-border p-0.5">
+          {(['mixed', 'split'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setViewMode(mode)}
+              className={`rounded px-2 py-1 text-[11px] transition-colors ${
+                viewMode === mode
+                  ? 'bg-foreground text-background'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {tr(mode === 'mixed' ? 'viewAll' : 'viewSplit')}
+            </button>
+          ))}
+        </div>
         {stats && (
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-muted-foreground">
             <span>
@@ -203,6 +220,9 @@ export function IndustryBubblePanel({ compact = false }: IndustryBubblePanelProp
             <IndustryBubbleChart
               nodes={stockNodes}
               className={chartHeight}
+              mode={viewMode}
+              upTitle={tr('up')}
+              downTitle={tr('down')}
               onSelect={(id) => {
                 const stock = drillStocks.find((s) => s.symbol === id)
                 if (stock) openStock(stock.symbol, stock.name)
@@ -217,6 +237,9 @@ export function IndustryBubblePanel({ compact = false }: IndustryBubblePanelProp
           <IndustryBubbleChart
             nodes={industryNodes}
             className={chartHeight}
+            mode={viewMode}
+            upTitle={tr('up')}
+            downTitle={tr('down')}
             selectedId={selectedIndustry}
             onSelect={(id) => void selectIndustry(id)}
           />

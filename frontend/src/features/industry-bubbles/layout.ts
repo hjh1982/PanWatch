@@ -23,6 +23,13 @@ export const GAP = 6
 const MIN_R = 20
 const MAX_R = 56
 
+export interface PackOptions {
+  viewW?: number
+  viewH?: number
+  centerX?: number
+  centerY?: number
+}
+
 function radiusFor(value: number | null, maxValue: number, k: number): number {
   if (value == null || !Number.isFinite(value) || value <= 0 || maxValue <= 0) return MIN_R
   return Math.max(MIN_R, k * Math.sqrt(value))
@@ -32,13 +39,16 @@ function radiusFor(value: number | null, maxValue: number, k: number): number {
  * 计算气泡位置。先按市值降序,从圆心沿同心圆环逐圈找第一个不重叠的位置。
  * 候选位按圆环展开,重叠判定提前退出;放不下时退到重叠最小的候选位。
  */
-export function packBubbles(items: BubbleInput[]): PositionedBubble[] {
+export function packBubbles(items: BubbleInput[], opts?: PackOptions): PositionedBubble[] {
+  const viewW = opts?.viewW ?? VIEW_W
+  const viewH = opts?.viewH ?? VIEW_H
+  const cx = opts?.centerX ?? viewW / 2
+  const cy = opts?.centerY ?? viewH / 2
+
   const maxValue = items.reduce((acc, it) => Math.max(acc, it.value ?? 0), 0)
   const ordered = [...items].sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
 
-  const cx = VIEW_W / 2
-  const cy = VIEW_H / 2
-  const maxRing = Math.hypot(VIEW_W, VIEW_H) / 2
+  const maxRing = Math.hypot(viewW, viewH) / 2
   const k = MAX_R / Math.sqrt(maxValue || 1)
   const placed: PositionedBubble[] = []
 
@@ -57,7 +67,7 @@ export function packBubbles(items: BubbleInput[]): PositionedBubble[] {
         const angle = (kIdx / count) * 2 * Math.PI + ring * 0.35
         const px = cx + ring * Math.cos(angle)
         const py = cy + ring * Math.sin(angle)
-        if (px < r || px > VIEW_W - r || py < r || py > VIEW_H - r) continue
+        if (px < r || px > viewW - r || py < r || py > viewH - r) continue
 
         let overlap = 0
         for (const p of placed) {

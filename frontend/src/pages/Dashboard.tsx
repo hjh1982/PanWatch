@@ -511,7 +511,7 @@ export default function DashboardPage() {
       {/* 行业气泡图(首页最底部) */}
       <div className="mt-3">
         <div className="mb-2 text-[13px] font-semibold text-foreground">
-          {t('p4.components.industryBubbles.title')}
+          {dashboardT('p4.components.industryBubbles.title')}
         </div>
         <IndustryBubblePanel compact />
       </div>
