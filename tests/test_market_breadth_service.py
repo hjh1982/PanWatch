@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from zoneinfo import ZoneInfo
 
 from src.modules.market import market_breadth_service as service
 from src.modules.market.api import discovery as discovery_api
+from src.platform.persistence.database import Base
+
+_CN = ZoneInfo("Asia/Shanghai")
 
 
 def _payload(**overrides):
@@ -141,7 +149,8 @@ def test_涨跌统计接口与错误映射(monkeypatch):
     app.include_router(discovery_api.router, prefix="/api/discovery")
     client = TestClient(app)
 
-    monkeypatch.setattr(service, "build_snapshot", lambda: service.parse_fenbu(_payload()))
+    payload = service.parse_fenbu(_payload())
+    monkeypatch.setattr(service, "build_snapshot", lambda db=None: payload)
 
     response = client.get("/api/discovery/market-breadth")
 
@@ -149,10 +158,111 @@ def test_涨跌统计接口与错误映射(monkeypatch):
     body = response.json()
     assert body["up"] == 1932 and body["limit_down"] == 46
 
-    def boom():
+    def boom(db=None):
         raise service.MarketBreadthUnavailable("down")
 
     monkeypatch.setattr(service, "build_snapshot", boom)
     unavailable = client.get("/api/discovery/market-breadth")
     assert unavailable.status_code == 503
     assert unavailable.json()["detail"]["code"] == "market_breadth_unavailable"
+
+
+def _mem_db():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    return sessionmaker(bind=engine)()
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        ("2026-12-28 09:29", None),
+        ("2026-12-28 09:30", 570),
+        ("2026-12-28 11:30", 690),
+        ("2026-12-28 12:00", None),
+        ("2026-12-28 13:00", 780),
+        ("2026-12-28 15:00", 900),
+        ("2026-12-28 15:01", None),
+    ],
+)
+def test_采样分钟只在连续竞价时段内(now, expected):
+    """09:30–11:30、13:00–15:00 按分钟采样，午休与盘后不采。"""
+
+    instant = datetime.fromisoformat(now).replace(tzinfo=_CN)
+
+    assert service.sample_minute(instant) == expected
+
+
+def test_盘中采样落库并按分钟覆盖():
+    """同一分钟重复采样只保留一条，序列按时间升序返回 HH:MM。"""
+
+    db = _mem_db()
+    payload = service.parse_fenbu(_payload(qdate=20261228))
+
+    assert service.record_sample(db, payload, datetime(2026, 12, 28, 10, 0, tzinfo=_CN)) is True
+    payload["up"] = 2000
+    assert service.record_sample(db, payload, datetime(2026, 12, 28, 10, 0, 30, tzinfo=_CN)) is True
+    assert service.record_sample(db, payload, datetime(2026, 12, 28, 10, 1, tzinfo=_CN)) is True
+
+    series = service.load_series(db, "2026-12-28")
+    assert [point["t"] for point in series] == ["10:00", "10:01"]
+    assert series[0]["up"] == 2000 and series[0]["down"] == 3272
+    assert series[0]["limit_up"] == 44 and series[0]["limit_down"] == 46
+    assert series[0]["flat"] == 180
+
+
+def test_非当日快照与非交易时段不采样():
+    """收盘后、非交易日或东财返回的仍是上一交易日时，都不写入采样表。"""
+
+    db = _mem_db()
+    payload = service.parse_fenbu(_payload(qdate=20261225))
+
+    assert service.record_sample(db, payload, datetime(2026, 12, 28, 10, 0, tzinfo=_CN)) is False
+    assert service.load_series(db, "2026-12-25") == []
+
+    today = service.parse_fenbu(_payload(qdate=20261228))
+    assert service.record_sample(db, today, datetime(2026, 12, 28, 16, 0, tzinfo=_CN)) is False
+    assert service.load_series(db, "2026-12-28") == []
+
+
+def test_带库快照附带当日曲线(monkeypatch):
+    """build_snapshot(db) 落一条采样并返回 series；无 db 时保持原返回。"""
+
+    db = _mem_db()
+    monkeypatch.setattr(service, "_fetch_snapshot", lambda: service.parse_fenbu(_payload()))
+
+    plain = service.build_snapshot()
+    assert "series" not in plain
+
+    class _FixedClock:
+        @staticmethod
+        def now(tz=None):
+            return datetime(2026, 12, 28, 14, 30, tzinfo=_CN)
+
+    monkeypatch.setattr(service, "datetime", _FixedClock)
+    with_db = service.build_snapshot(db)
+    assert with_db["up"] == 1932
+    assert [point["t"] for point in with_db["series"]] == ["14:30"]
+    assert with_db["series"][0]["up"] == 1932
+
+
+def test_采样写入失败不影响快照(monkeypatch):
+    """采样表不可写时只记日志，快照照常返回（无曲线）。"""
+
+    class _BrokenDb:
+        def query(self, *args, **kwargs):
+            raise RuntimeError("database is locked")
+
+        def rollback(self):
+            self.rolled_back = True
+
+    monkeypatch.setattr(service, "_fetch_snapshot", lambda: service.parse_fenbu(_payload()))
+    monkeypatch.setattr(
+        service, "datetime", type("_N", (), {"now": staticmethod(lambda tz=None: datetime(2026, 12, 28, 10, 0, tzinfo=_CN))})
+    )
+    db = _BrokenDb()
+
+    assert service.record_sample(db, service.parse_fenbu(_payload())) is False
+    assert db.rolled_back is True
+    with_db = service.build_snapshot(db)
+    assert with_db["up"] == 1932 and with_db["series"] == []

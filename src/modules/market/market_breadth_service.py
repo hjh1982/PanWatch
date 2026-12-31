@@ -6,6 +6,8 @@
   各档家数之和即全市场 A 股家数（沪深京）
 - 上涨/下跌/平盘：涨跌幅 >0 / <0 / =0 的家数合计
 - 涨停/跌停：取 ±11 档，与东财涨停池/跌停池的 ``tc`` 一致
+- 分时曲线：东财不提供涨跌家数历史，由本服务在盘中每分钟采样落库
+  （``market_breadth_samples``），接口随快照返回该交易日的采样序列
 """
 
 from __future__ import annotations
@@ -13,6 +15,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import Session
 
 from src.platform.marketdata.collectors.market_http import TTLCache, fetch_source, market_get
 
@@ -39,6 +45,11 @@ LIMIT_DOWN_PCT = -11
 _TTL = 60.0
 _CACHE = TTLCache(default_ttl_sec=_TTL, max_size=8)
 _LOCK = threading.Lock()
+
+# A 股连续竞价时段（北京时间，按当日 0 点起的分钟数）：09:30–11:30、13:00–15:00
+_CN_TZ = ZoneInfo("Asia/Shanghai")
+_MORNING_MINUTES = (9 * 60 + 30, 11 * 60 + 30)
+_AFTERNOON_MINUTES = (13 * 60, 15 * 60)
 
 
 class MarketBreadthUnavailable(RuntimeError):
@@ -133,8 +144,18 @@ def clear_cache() -> None:
     _CACHE.clear()
 
 
-def build_snapshot() -> dict:
-    """组装涨跌统计快照：涨跌家数、涨跌停家数与逐档分布。"""
+def sample_minute(now: datetime | None = None) -> int | None:
+    """当前北京时间对应的分钟数；不在连续竞价时段内返回 None。"""
+    now = now or datetime.now(_CN_TZ)
+    minute = now.hour * 60 + now.minute
+    if _MORNING_MINUTES[0] <= minute <= _MORNING_MINUTES[1]:
+        return minute
+    if _AFTERNOON_MINUTES[0] <= minute <= _AFTERNOON_MINUTES[1]:
+        return minute
+    return None
+
+
+def _fetch_snapshot() -> dict:
     hit = _CACHE.get("snapshot")
     if hit:
         return hit
@@ -147,3 +168,80 @@ def build_snapshot() -> dict:
             raise MarketBreadthUnavailable("东财涨跌分布不可用")
         _CACHE.set("snapshot", payload, _TTL)
         return payload
+
+
+def record_sample(db: Session, payload: dict, now: datetime | None = None) -> bool:
+    """把当日快照写入采样表（同一分钟覆盖）；非当日或非交易时段不写，失败只记日志。"""
+    now = now or datetime.now(_CN_TZ)
+    trade_date = str(payload.get("as_of") or "")
+    if trade_date != now.date().isoformat():
+        return False
+    minute = sample_minute(now)
+    if minute is None:
+        return False
+    from src.platform.persistence.models import MarketBreadthSample
+
+    try:
+        row = (
+            db.query(MarketBreadthSample)
+            .filter(
+                MarketBreadthSample.trade_date == trade_date,
+                MarketBreadthSample.minute == minute,
+            )
+            .first()
+        )
+        if row is None:
+            row = MarketBreadthSample(trade_date=trade_date, minute=minute)
+            db.add(row)
+        for key in ("up", "down", "flat", "limit_up", "limit_down", "total"):
+            setattr(row, key, int(payload.get(key) or 0))
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - 采样不能影响快照返回
+        db.rollback()
+        logger.warning("[涨跌统计] 采样写入失败: %s", exc)
+        return False
+    return True
+
+
+def _format_minute(minute: int) -> str:
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+def load_series(db: Session, trade_date: str) -> list[dict]:
+    """某交易日的盘中采样序列（按分钟升序）；读失败按无曲线处理。"""
+    from src.platform.persistence.models import MarketBreadthSample
+
+    try:
+        rows = (
+            db.query(MarketBreadthSample)
+            .filter(MarketBreadthSample.trade_date == trade_date)
+            .order_by(MarketBreadthSample.minute.asc())
+            .all()
+        )
+    except Exception as exc:  # noqa: BLE001 - 曲线缺失不应拖垮快照
+        db.rollback()
+        logger.warning("[涨跌统计] 读取采样序列失败: %s", exc)
+        return []
+    return [
+        {
+            "t": _format_minute(row.minute),
+            "up": int(row.up),
+            "down": int(row.down),
+            "flat": int(row.flat),
+            "limit_up": int(row.limit_up),
+            "limit_down": int(row.limit_down),
+        }
+        for row in rows
+    ]
+
+
+def build_snapshot(db: Session | None = None) -> dict:
+    """组装涨跌统计快照：涨跌家数、涨跌停家数、逐档分布与当日分时曲线。
+
+    传入 ``db`` 时顺带落一条当分钟采样，并把该交易日的采样序列放进 ``series``。
+    """
+    payload = _fetch_snapshot()
+    if db is None:
+        return payload
+    record_sample(db, payload)
+    return {**payload, "series": load_series(db, str(payload.get("as_of") or ""))}

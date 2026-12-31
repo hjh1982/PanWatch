@@ -89,6 +89,16 @@ export interface MarketBreadthBucket {
   count: number
 }
 
+export interface MarketBreadthPoint {
+  /** 采样时刻 HH:MM（北京时间） */
+  t: string
+  up: number
+  down: number
+  flat: number
+  limit_up: number
+  limit_down: number
+}
+
 export interface MarketBreadthSnapshot {
   /** 数据所属交易日（东财 qdate），如 2026-12-28 */
   as_of: string
@@ -99,9 +109,11 @@ export interface MarketBreadthSnapshot {
   flat: number
   limit_up: number
   limit_down: number
-  /** 单档最大成交家数，用于柱状图归一 */
+  /** 单档最大成交家数 */
   max_count: number
   buckets: MarketBreadthBucket[]
+  /** 当日盘中每分钟采样序列（本地累积，东财无历史） */
+  series?: MarketBreadthPoint[]
 }
 
 export interface EtfIndexRankItem {

@@ -2530,6 +2530,12 @@ def _m158_market_mainline_days(conn: Connection) -> None:
     MarketMainlineDay.__table__.create(conn, checkfirst=True)
 
 
+def _m159_market_breadth_samples(conn: Connection) -> None:
+    from src.platform.persistence.models import MarketBreadthSample
+
+    MarketBreadthSample.__table__.create(conn, checkfirst=True)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(101, "agent_config_kind_and_visibility", _m101_agent_config_kind),
     Migration(102, "backfill_agent_kind_data", _m102_backfill_agent_kind),
@@ -2589,6 +2595,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(156, "dividend_watch_expiry_year", _m156_dividend_watch_expiry_year),
     Migration(157, "drop_feishu_settings", _m157_drop_feishu_settings),
     Migration(158, "market_mainline_days", _m158_market_mainline_days),
+    Migration(159, "market_breadth_samples", _m159_market_breadth_samples),
 )
 
 

@@ -1881,3 +1881,24 @@ class MarketMainlineDay(Base):
     candidates = Column(JSON, default=list)
     generated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
+
+
+class MarketBreadthSample(Base):
+    """涨跌统计盘中采样：每交易日每分钟一条，用于绘制上涨/下跌家数分时曲线。"""
+
+    __tablename__ = "market_breadth_samples"
+    __table_args__ = (
+        Index("ix_market_breadth_samples_date_minute", "trade_date", "minute", unique=True),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    trade_date = Column(String(10), nullable=False)
+    # 北京时间 0 点起的分钟数：570 = 09:30，900 = 15:00
+    minute = Column(Integer, nullable=False)
+    up = Column(Integer, nullable=False, default=0)
+    down = Column(Integer, nullable=False, default=0)
+    flat = Column(Integer, nullable=False, default=0)
+    limit_up = Column(Integer, nullable=False, default=0)
+    limit_down = Column(Integer, nullable=False, default=0)
+    total = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -37,6 +37,11 @@ const breadth = {
   limit_down: 46,
   max_count: 1211,
   buckets: COUNTS.map((count, index) => ({ pct: index - 11, count })),
+  series: [
+    { t: '09:31', up: 900, down: 4200, flat: 284, limit_up: 4, limit_down: 60 },
+    { t: '11:30', up: 1500, down: 3600, flat: 284, limit_up: 20, limit_down: 55 },
+    { t: '14:50', up: 1932, down: 3272, flat: 180, limit_up: 44, limit_down: 46 },
+  ],
 }
 
 beforeEach(() => {
@@ -65,7 +70,7 @@ function renderDashboard() {
   )
 }
 
-it('renders the EastMoney market breadth section with one bar per change bucket', async () => {
+it('renders the EastMoney market breadth section with an intraday curve', async () => {
   vi.mocked(discoveryApi.marketBreadth).mockResolvedValue(breadth)
 
   renderDashboard()
@@ -76,15 +81,33 @@ it('renders the EastMoney market breadth section with one bar per change bucket'
   expect(screen.getAllByText('1932').length).toBeGreaterThan(0)
   expect(screen.getByText(/总数\s*5384/)).toBeTruthy()
 
-  const chart = screen.getByRole('group', { name: '涨跌幅分布' })
-  expect(within(chart).getAllByRole('button')).toHaveLength(23)
-  expect(within(chart).getByRole('button', { name: '涨停 44' })).toBeTruthy()
-  expect(within(chart).getByRole('button', { name: '跌停 46' })).toBeTruthy()
-  expect(within(chart).getByRole('button', { name: '+1% 988' })).toBeTruthy()
+  const chart = screen.getByRole('img', { name: '分时曲线' })
+  // 上涨 / 下跌两条曲线 + 两块面积
+  expect(chart.querySelectorAll('path[stroke]')).toHaveLength(2)
+  expect(chart.querySelectorAll('path[fill^="url(#"]')).toHaveLength(2)
+  expect(chart.querySelectorAll('circle')).toHaveLength(2)
+  expect(screen.queryByRole('group', { name: '涨跌幅分布' })).toBeNull()
+  expect(screen.getByText('悬停查看各时刻涨跌家数')).toBeTruthy()
+})
 
-  expect(screen.getByText('悬停柱体查看该档家数与占比')).toBeTruthy()
-  fireEvent.mouseEnter(within(chart).getByRole('button', { name: '涨停 44' }))
-  expect(screen.getByText(/涨停 · 44 家 · 占 0\.8%/)).toBeTruthy()
+it('shows the hovered minute counts and the sampling hint when no samples yet', async () => {
+  vi.mocked(discoveryApi.marketBreadth).mockResolvedValue(breadth)
+  renderDashboard()
+  await screen.findByRole('heading', { name: '涨跌统计' })
+  const chart = await screen.findByRole('img', { name: '分时曲线' })
+  const plot = chart.parentElement as HTMLElement
+  plot.getBoundingClientRect = () =>
+    ({ left: 0, width: 880, right: 880, top: 0, height: 200, bottom: 200 }) as DOMRect
+
+  fireEvent.pointerMove(plot, { clientX: 440 })
+  expect(screen.getByText(/11:30 · 上涨 1500 · 下跌 3600 · 涨停 20 · 跌停 55/)).toBeTruthy()
+  fireEvent.pointerLeave(plot)
+  expect(screen.getByText('悬停查看各时刻涨跌家数')).toBeTruthy()
+
+  cleanup()
+  vi.mocked(discoveryApi.marketBreadth).mockResolvedValue({ ...breadth, series: [] })
+  renderDashboard()
+  expect(await screen.findByText('盘中每分钟自动采样，曲线从本交易日开始累积')).toBeTruthy()
 })
 
 it('refetches the snapshot when refresh is clicked', async () => {

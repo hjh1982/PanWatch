@@ -522,11 +522,11 @@ async def get_market_map_sector(industry: str = "", market: str = "CN"):
 
 
 @router.get("/market-breadth")
-async def get_market_breadth():
-    """涨跌统计:东财全市场 A 股涨跌家数与涨跌幅分布。"""
+async def get_market_breadth(db: Session = Depends(get_db)):
+    """涨跌统计:东财全市场 A 股涨跌家数、涨跌幅分布与当日分时曲线。"""
 
     try:
-        payload = await asyncio.to_thread(market_breadth_service.build_snapshot)
+        payload = await asyncio.to_thread(market_breadth_service.build_snapshot, db)
     except MarketBreadthUnavailable as e:
         logger.warning(f"market_breadth unavailable: {e!r}")
         raise api_error(503, "market_breadth_unavailable", "涨跌统计数据源不可用") from e
