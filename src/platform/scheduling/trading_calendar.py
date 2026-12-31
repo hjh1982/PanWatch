@@ -4,6 +4,10 @@ Published annual exchange data is bundled with the application. Runtime warmup
 only materializes the recent window (30 days back, 90 days ahead), without any
 network requests or full-history decoding. Unpublished weekdays are unknown and
 cannot authorize automatic work. Historical K-line queries remain independent.
+
+因为“未公布的工作日一律不能授权自动执行”，新年度数据缺失会让采样、盘中扫描
+等任务静默停摆。``coverage_gaps`` 与启动预热时的告警负责把这类缺口显式暴露，
+而不是放宽判定把未知日当成交易日。
 """
 from __future__ import annotations
 
@@ -108,6 +112,29 @@ def is_trading_day(market, d: date | datetime | None = None) -> bool:
     return holidays is not None and target not in holidays
 
 
+def coverage_gaps(markets=None, *, start: date | None = None, days: int = 90) -> dict[str, date]:
+    """每个市场在窗口内最早一个“日历未公布”的工作日。
+
+    未公布的工作日不会被 ``is_trading_day`` 授权为交易日，因此这里给出的日期就是
+    自动任务（盘中采样、扫描、提醒）会静默停摆的第一天。窗口内全部已公布时为空。
+    """
+    from src.platform.marketdata.models import MARKETS
+    codes = [
+        code for raw in (MARKETS.keys() if markets is None else markets)
+        if (code := _to_market_code(raw)) is not None
+    ]
+    gaps: dict[str, date] = {}
+    for code in codes:
+        begin = start or _now_in_market_tz(code).date()
+        for offset in range(max(1, int(days))):
+            day = begin + timedelta(days=offset)
+            if day.weekday() >= 5 or calendar_known(code, day):
+                continue
+            gaps[code.value] = day
+            break
+    return gaps
+
+
 def refresh_blocking() -> bool:
     """Warm a bounded local window; never contact a calendar data provider."""
     global _WARMED_ON
@@ -122,6 +149,12 @@ def refresh_blocking() -> bool:
     _WARMED_ON = today
     logger.info("[交易日历] 本地近期日历已加载: %s ~ %s, %.1f ms (无需网络)",
                 start, end, (clock.monotonic() - started) * 1000)
+    gaps = coverage_gaps(start=start, days=(end - start).days + 1)
+    if gaps:
+        logger.warning(
+            "[交易日历] 存在未公布年度日历的工作日，相关自动任务在该日起不会执行: %s",
+            ", ".join(f"{market} 自 {gap.isoformat()}" for market, gap in sorted(gaps.items())),
+        )
     return any(_RECENT_OPEN_DAYS.values())
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -57,8 +57,60 @@ def test_日历缺失时使用内置年度日历():
 
 def test_未公布年度不能授权自动执行(loaded_calendar):
     """未覆盖的工作日明确为未知,不会猜测开市。"""
-    assert tc.is_trading_day(MarketCode.CN, date(2027, 3, 1)) is False
-    assert tc.calendar_known("CN", date(2027, 3, 1)) is False  # 2027-03-01 是周一
+    assert tc.is_trading_day(MarketCode.CN, date(2030, 3, 1)) is False
+    assert tc.calendar_known("CN", date(2030, 3, 1)) is False  # 2030-03-01 是周五
+
+
+def test_2027年A股休市安排已公布():
+    """2027 年休市安排(上交所 2026-12-23 通知)已内置,新年度工作日照常授权。"""
+    assert tc.calendar_known("CN", date(2027, 1, 1)) is True
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 1, 1)) is False  # 元旦
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 1, 4)) is True   # 节后首个交易日
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 2, 5)) is False  # 春节前最后一个交易日休市
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 2, 12)) is False
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 2, 15)) is True
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 4, 5)) is False  # 清明
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 5, 6)) is True   # 劳动节后开市
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 5, 7)) is True   # 5/8 周末调休不影响 5/7
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 6, 9)) is False  # 端午
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 9, 15)) is False  # 中秋
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 10, 1)) is False  # 国庆
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 10, 8)) is True   # 国庆后开市
+    assert tc.is_trading_day(MarketCode.CN, date(2027, 10, 9)) is False  # 周末调休休市
+
+
+def test_2027年港股休市与半日市():
+    """港交所 2027 年假期通告:年初三、重阳节、圣诞节后首个周日休市,年前夕半日市。"""
+    assert tc.is_trading_day(MarketCode.HK, date(2027, 2, 8)) is False   # 农历年初三
+    assert tc.is_trading_day(MarketCode.HK, date(2027, 2, 10)) is True
+    assert tc.is_trading_day(MarketCode.HK, date(2027, 10, 8)) is False  # 重阳节
+    assert tc.is_trading_day(MarketCode.HK, date(2027, 12, 27)) is False
+    sessions = tc.trading_sessions(MarketCode.HK, date(2027, 2, 5))
+    assert sessions and sessions[-1].end == time(12)
+
+
+def test_2027年美股休市与提前收盘():
+    """NYSE 2027 年日历:独立日顺延至 7/5,圣诞顺延至 12/24,感恩节次日提前收盘。"""
+    assert tc.is_trading_day(MarketCode.US, date(2027, 7, 5)) is False
+    assert tc.is_trading_day(MarketCode.US, date(2027, 7, 6)) is True
+    assert tc.is_trading_day(MarketCode.US, date(2027, 12, 24)) is False
+    assert tc.is_trading_day(MarketCode.US, date(2027, 6, 18)) is False  # Juneteenth 顺延
+    sessions = tc.trading_sessions(MarketCode.US, date(2027, 11, 26))
+    assert sessions and sessions[-1].end == time(13)
+
+
+def test_覆盖缺口只报未公布年度():
+    """已公布年度无缺口;未公布年度给出第一个会停摆的工作日。"""
+    assert tc.coverage_gaps(["CN", "HK", "US"], start=date(2027, 1, 1), days=365) == {}
+    assert tc.coverage_gaps(["CN"], start=date(2030, 1, 1), days=10) == {"CN": date(2030, 1, 1)}
+    gaps = tc.coverage_gaps(["CN", "US"], start=date(2030, 1, 1), days=10)
+    assert set(gaps) == {"CN", "US"}
+
+
+def test_日历接口覆盖年份包含2027():
+    payload = tc.upcoming_calendar("CN", days=1, start_date=date(2027, 1, 4))
+    assert 2027 in payload["covered_years"]
+    assert payload["days"][0]["is_trading_day"] is True
 
 
 def test_各市场使用独立休市日历(loaded_calendar):
