@@ -2413,4 +2413,102 @@ describe('ETF share tracker page', () => {
         ),
     ).toBe(false)
   })
+
+  it('renders the El Niño monitor tab in other category and refreshes it', async () => {
+    const user = userEvent.setup()
+    const ensoCatalog = {
+      ...catalog,
+      groups: [
+        ...catalog.groups,
+        {
+          id: 'enso',
+          label: '厄尔尼诺监测',
+          category: 'other',
+          available: true,
+          accent: '#0284c7',
+          funds: [],
+        },
+      ],
+    }
+    const ensoPayload = {
+      group: 'enso',
+      group_label: '厄尔尼诺监测',
+      scope: 'global',
+      as_of: '2026-12-23',
+      dates: ['2026-12-09', '2026-12-16', '2026-12-23'],
+      metrics: [
+        { id: 'nino34_abs', label: '周频 Niño3.4 距平', unit: '°C', latest: 3.6, latest_date: '2026-12-23', prior: 3.6, delta: 0, delta_pct: null },
+        { id: 'nino34_rel', label: '周频相对 Niño3.4', unit: '°C', latest: 2.6, latest_date: '2026-12-23', prior: 2.6, delta: 0, delta_pct: null },
+        { id: 'oni', label: 'ONI', unit: '°C', latest: 2.73, latest_date: 'SON 2026', prior: 2.4, delta: 0.33, delta_pct: null },
+        { id: 'roni', label: 'RONI', unit: '°C', latest: 2.15, latest_date: 'SON 2026', prior: 1.8, delta: 0.35, delta_pct: null },
+        { id: 'soi', label: 'SOI', unit: '', latest: -1.9, latest_date: '2026-11', prior: -1.7, delta: -0.2, delta_pct: null },
+        { id: 'olr', label: 'OLR', unit: 'W/m²', latest: -44.64, latest_date: '2026-11', prior: -43.54, delta: -1.1, delta_pct: null },
+      ],
+      series: [
+        { id: 'abs_nino34', label: '绝对距平', color: '#dc2626', values: [3.4, 3.6, 3.6] },
+        { id: 'rel_nino34', label: '相对距平', color: '#0284c7', values: [2.5, 2.6, 2.6] },
+      ],
+      sources: [],
+      coverage: { trading_days: 3, target: 3, complete: true },
+      enso: {
+        weekly: {
+          dates: ['2026-12-09', '2026-12-16', '2026-12-23'],
+          abs: { nino34: [3.4, 3.6, 3.6], nino3: [3.2, 4.9, 4.9], nino4: [1.3, 1.4, 1.4], nino12: [5.8, 6.4, 5.2] },
+          rel: { nino34: [2.5, 2.6, 2.6], nino3: [3.1, 4.1, 4.1], nino4: [0.8, 0.0, 0.0], nino12: [5.1, 5.3, 4.6] },
+        },
+        seasonal: {
+          labels: ['MJJ 2026', 'JJA 2026', 'SON 2026'],
+          oni: [1.39, 1.8, 2.73],
+          roni: [0.97, 1.36, 2.15],
+          oni_streak: 6,
+          lanina_streak: 0,
+        },
+        atmosphere: {
+          soi_dates: ['2026-10', '2026-11'],
+          soi: [-1.7, -1.9],
+          olr_dates: ['2026-10', '2026-11'],
+          olr: [-43.54, -44.64],
+        },
+        outlook_url: 'https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml',
+        indices_page_url: 'https://www.cpc.ncep.noaa.gov/data/indices/',
+      },
+    }
+
+    vi.mocked(fetchAPI).mockImplementation(((path: string) => {
+      if (path === '/etf-shares/catalog') return Promise.resolve(ensoCatalog)
+      if (path.includes('/curve?group=enso')) return Promise.resolve(ensoPayload)
+      if (path.includes('/refresh?group=enso')) return Promise.resolve(ensoPayload)
+      if (path.includes('/us-compare')) return Promise.resolve(usComparePayload)
+      return Promise.resolve(hs300Curve)
+    }) as never)
+
+    render(<EtfSharesPage />)
+    await screen.findAllByText('沪深300ETF华泰柏瑞')
+
+    await user.click(screen.getAllByRole('button', { name: '厄尔尼诺监测' })[0])
+
+    expect(await screen.findByText('厄尔尼诺 / ENSO 监测')).toBeTruthy()
+    expect(screen.getByText('超强厄尔尼诺水平')).toBeTruthy()
+    expect(screen.getByText('事件温度连续性门槛已满足')).toBeTruthy()
+    expect(screen.getByText('周频 Niño3.4 距平')).toBeTruthy()
+    expect(screen.getByText('周频相对 Niño3.4（去增暖）')).toBeTruthy()
+    expect(screen.getByText('3.60')).toBeTruthy()
+    expect(screen.getByText('-44.64')).toBeTruthy()
+    expect(screen.getByText(/周度 3 期 · 滑动季 3 期/)).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: '近 90 个交易日' })).toBeNull()
+
+    vi.mocked(fetchAPI).mockClear()
+    await user.click(screen.getByRole('button', { name: '刷新数据' }))
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetchAPI)
+          .mock.calls.some(
+            (call) =>
+              String(call[0]).includes('/refresh?group=enso') &&
+              (call[1] as RequestInit | undefined)?.method === 'POST',
+          ),
+      ).toBe(true),
+    )
+  })
 })

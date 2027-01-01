@@ -316,6 +316,12 @@ GROUPS: tuple[GroupDef, ...] = (
         category="industry",
         accent="#dc2626",
     ),
+    GroupDef(
+        id="enso",
+        label="厄尔尼诺监测",
+        category="other",
+        accent="#0284c7",
+    ),
 )
 # 已从「统计数据」目录下线的分组：数据与接口保留，但不再参与批量刷新/统计。
 RETIRED_GROUP_IDS: frozenset[str] = frozenset({"globalCoal"})

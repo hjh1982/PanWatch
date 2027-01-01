@@ -24,6 +24,7 @@ from src.modules.market import (
     coal_price_service,
     dividend_watch_service,
     dividend_yield_service,
+    enso_service,
     etf_share_service,
     global_coal_service,
     gold_reserves_service,
@@ -122,6 +123,8 @@ def load_group_curve(
         return hydropower_service.get_curve_payload(group, days, force=force)
     if group == hog_cycle_service.HOG_CYCLE_GROUP_ID:
         return hog_cycle_service.get_curve_payload(group, days, force=force)
+    if group == enso_service.ENSO_GROUP_ID:
+        return enso_service.get_curve_payload(group, days, force=force)
     if group == us_compare_service.US_COMPARE_GROUP_ID:
         return us_compare_service.get_compare_payload(
             ",".join(us_compare_service.DEFAULT_SYMBOLS),

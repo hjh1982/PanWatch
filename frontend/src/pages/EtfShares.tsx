@@ -144,6 +144,29 @@ interface MetricSource {
   latest: string | null
 }
 
+interface EnsoBlock {
+  weekly: {
+    dates: string[]
+    abs: Record<string, Array<number | null>>
+    rel: Record<string, Array<number | null>>
+  }
+  seasonal: {
+    labels: string[]
+    oni: Array<number | null>
+    roni: Array<number | null>
+    oni_streak: number
+    lanina_streak: number
+  }
+  atmosphere: {
+    soi_dates: string[]
+    soi: Array<number | null>
+    olr_dates: string[]
+    olr: Array<number | null>
+  }
+  outlook_url: string
+  indices_page_url: string
+}
+
 interface MetricsPayload {
   group: string
   group_label: string
@@ -181,6 +204,7 @@ interface MetricsPayload {
     cadence: string
   }
   sources?: MetricSource[]
+  enso?: EnsoBlock
 }
 
 type CurveResponse =
@@ -521,6 +545,7 @@ const GROUP_LABEL_KEYS = {
   hydropower: 'etfShares.groups.hydropower',
   threeGorges: 'etfShares.groups.threeGorges',
   hogCycle: 'etfShares.groups.hogCycle',
+  enso: 'etfShares.groups.enso',
   cashOption: 'etfShares.groups.cashOption',
   buyback: 'etfShares.groups.buyback',
 } as const
@@ -5544,6 +5569,443 @@ function UsM2GoldDashboard({ data }: { data: MetricsPayload }) {
   )
 }
 
+const ENSO_REGION_IDS = ['nino34', 'nino3', 'nino4', 'nino12'] as const
+type EnsoRegionId = (typeof ENSO_REGION_IDS)[number]
+
+const ENSO_REGION_LABEL_KEYS = {
+  nino34: 'etfShares.enso.regions.nino34',
+  nino3: 'etfShares.enso.regions.nino3',
+  nino4: 'etfShares.enso.regions.nino4',
+  nino12: 'etfShares.enso.regions.nino12',
+} as const
+
+const ENSO_STRENGTH_KEYS = {
+  neutral: 'etfShares.enso.status.strength.neutral',
+  weak: 'etfShares.enso.status.strength.weak',
+  moderate: 'etfShares.enso.status.strength.moderate',
+  strong: 'etfShares.enso.status.strength.strong',
+  veryStrong: 'etfShares.enso.status.strength.veryStrong',
+  coolWeak: 'etfShares.enso.status.strength.coolWeak',
+  coolModerate: 'etfShares.enso.status.strength.coolModerate',
+  coolStrong: 'etfShares.enso.status.strength.coolStrong',
+  coolVeryStrong: 'etfShares.enso.status.strength.coolVeryStrong',
+} as const
+
+function ensoStrengthKey(value: number | null | undefined) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return ENSO_STRENGTH_KEYS.neutral
+  }
+  if (value >= 2.0) return ENSO_STRENGTH_KEYS.veryStrong
+  if (value >= 1.5) return ENSO_STRENGTH_KEYS.strong
+  if (value >= 1.0) return ENSO_STRENGTH_KEYS.moderate
+  if (value >= 0.5) return ENSO_STRENGTH_KEYS.weak
+  if (value <= -2.0) return ENSO_STRENGTH_KEYS.coolVeryStrong
+  if (value <= -1.5) return ENSO_STRENGTH_KEYS.coolStrong
+  if (value <= -1.0) return ENSO_STRENGTH_KEYS.coolModerate
+  if (value <= -0.5) return ENSO_STRENGTH_KEYS.coolWeak
+  return ENSO_STRENGTH_KEYS.neutral
+}
+
+function EnsoDashboard({ data }: { data: MetricsPayload }) {
+  const { t } = useTranslation('configuration')
+  const [region, setRegion] = useState<EnsoRegionId>('nino34')
+  const [weeklyFull, setWeeklyFull] = useState(false)
+  const [seasonalFull, setSeasonalFull] = useState(false)
+  const enso = data.enso
+
+  if (!enso) return null
+
+  const metricById = (id: string) => data.metrics.find((m) => m.id === id)
+  const cardDefs = [
+    { id: 'nino34_abs', label: t('etfShares.enso.cards.nino34Abs'), color: '#dc2626' },
+    { id: 'nino34_rel', label: t('etfShares.enso.cards.nino34Rel'), color: '#0284c7' },
+    { id: 'oni', label: t('etfShares.enso.cards.oni'), color: '#dc2626' },
+    { id: 'roni', label: t('etfShares.enso.cards.roni'), color: '#0d9488' },
+    { id: 'soi', label: t('etfShares.enso.cards.soi'), color: '#2563eb' },
+    { id: 'olr', label: t('etfShares.enso.cards.olr'), color: '#7c3aed' },
+  ]
+
+  const oniLatest = metricById('oni')?.latest ?? null
+  const oniStreak = enso.seasonal.oni_streak
+  const laninaStreak = enso.seasonal.lanina_streak
+  const eventTempMet = oniStreak >= 5
+
+  const weekDates = enso.weekly.dates
+  let weekStart = 0
+  if (!weeklyFull && weekDates.length > 0) {
+    const lastYear = Number(weekDates[weekDates.length - 1].slice(0, 4))
+    if (Number.isFinite(lastYear)) {
+      const cutoff = `${String(lastYear - 10).padStart(4, '0')}${weekDates[weekDates.length - 1].slice(4)}`
+      const found = weekDates.findIndex((d) => d >= cutoff)
+      weekStart = found >= 0 ? found : 0
+    }
+  }
+  const wDates = weekDates.slice(weekStart)
+  const wAbs = (enso.weekly.abs[region] ?? []).slice(weekStart)
+  const wRel = (enso.weekly.rel[region] ?? []).slice(weekStart)
+
+  const labels = enso.seasonal.labels
+  let seasonStart = 0
+  if (!seasonalFull && labels.length > 0) {
+    const lastYear = Number(labels[labels.length - 1].slice(-4))
+    if (Number.isFinite(lastYear)) {
+      const found = labels.findIndex((l) => Number(l.slice(-4)) >= lastYear - 30)
+      seasonStart = found >= 0 ? found : 0
+    }
+  }
+  const sLabels = labels.slice(seasonStart)
+  const sOni = enso.seasonal.oni.slice(seasonStart)
+  const sRoni = enso.seasonal.roni.slice(seasonStart)
+
+  const rangeButtonClass = (active: boolean) =>
+    `rounded border px-2 py-0.5 text-[11px] transition-colors ${
+      active
+        ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
+        : 'border-border/60 text-muted-foreground hover:text-foreground'
+    }`
+
+  return (
+    <div className="space-y-4">
+      <section className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6">
+        {cardDefs.map((card) => {
+          const metric = metricById(card.id)
+          return (
+            <div
+              key={card.id}
+              className="relative overflow-hidden rounded-xl border border-border/60 bg-card/60 p-3"
+            >
+              <span
+                className="absolute inset-y-0 left-0 w-0.5"
+                style={{ backgroundColor: card.color }}
+              />
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span className="h-2.5 w-1 rounded-sm" style={{ backgroundColor: card.color }} />
+                <span className="truncate" title={card.label}>{card.label}</span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1">
+                <span className="font-mono text-[19px] font-bold leading-none text-foreground md:text-[20px]">
+                  {formatValue(metric?.latest ?? null, 2)}
+                </span>
+                {metric?.unit && (
+                  <span className="shrink-0 text-[10px] text-muted-foreground">{metric.unit}</span>
+                )}
+              </div>
+              <div className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+                <div className="truncate">{metric?.latest_date ?? '--'}</div>
+                {typeof metric?.delta === 'number' ? (
+                  <div className={`${marketSignTextClass(metric.delta)}`}>
+                    {t('etfShares.enso.cards.vsPrev')} {formatDelta(metric.delta, 2)}
+                  </div>
+                ) : (
+                  <div>{t('etfShares.enso.cards.noDelta')}</div>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </section>
+
+      <section className="rounded-xl border border-border/60 bg-card/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        <div className="grid gap-2 md:grid-cols-3 md:gap-4">
+          <div>
+            <span className="font-medium text-foreground">{t('etfShares.enso.guide.oceanTitle')}</span>
+            <div>{t('etfShares.enso.guide.ocean')}</div>
+          </div>
+          <div>
+            <span className="font-medium text-foreground">{t('etfShares.enso.guide.atmoTitle')}</span>
+            <div>{t('etfShares.enso.guide.atmo')}</div>
+          </div>
+          <div>
+            <span className="font-medium text-foreground">{t('etfShares.enso.guide.metaTitle')}</span>
+            <div>{t('etfShares.enso.guide.meta')}</div>
+          </div>
+        </div>
+      </section>
+
+      <section className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border/60 bg-card/60 px-4 py-3 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-foreground">{t('etfShares.enso.status.title')}</span>
+          <Badge variant="secondary">{t(ensoStrengthKey(oniLatest))}</Badge>
+        </div>
+        {oniStreak > 0 && (
+          <span className="font-mono">{t('etfShares.enso.status.streakOni', { count: oniStreak })}</span>
+        )}
+        {laninaStreak > 0 && (
+          <span className="font-mono">{t('etfShares.enso.status.streakCool', { count: laninaStreak })}</span>
+        )}
+        <span>{eventTempMet ? t('etfShares.enso.status.eventMet') : t('etfShares.enso.status.eventNotMet')}</span>
+        <span className="hidden 2xl:inline text-muted-foreground/70">{t('etfShares.enso.status.eventRule')}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          <a
+            href={enso.outlook_url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary hover:underline"
+          >
+            {t('etfShares.enso.status.outlookLink')}
+          </a>
+          <a
+            href={enso.indices_page_url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary hover:underline"
+          >
+            {t('etfShares.enso.status.dataPageLink')}
+          </a>
+        </div>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 px-4 py-2.5">
+          <span className="h-4 w-1 rounded bg-sky-600" />
+          <h2 className="text-[13px] font-semibold">{t('etfShares.enso.weekly.title')}</h2>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {t('etfShares.enso.weekly.badge')}
+          </span>
+          {data.as_of && (
+            <span className="font-mono text-[11px] text-muted-foreground">{data.as_of}</span>
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {ENSO_REGION_IDS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setRegion(id)}
+                className={rangeButtonClass(region === id)}
+              >
+                {t(ENSO_REGION_LABEL_KEYS[id])}
+              </button>
+            ))}
+            <span className="mx-1 h-3.5 w-px bg-border" />
+            <button
+              type="button"
+              onClick={() => setWeeklyFull(false)}
+              className={rangeButtonClass(!weeklyFull)}
+            >
+              {t('etfShares.enso.ranges.last10y')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWeeklyFull(true)}
+              className={rangeButtonClass(weeklyFull)}
+            >
+              {t('etfShares.enso.ranges.all')}
+            </button>
+          </div>
+        </div>
+        <div className="px-2 pb-2 pt-3 md:px-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-[11px] text-muted-foreground/80">{t('etfShares.enso.weekly.hint')}</p>
+            <ChartLegend
+              items={[
+                { code: 'abs', name: t('etfShares.enso.weekly.absLegend'), color: '#dc2626' },
+                { code: 'rel', name: t('etfShares.enso.weekly.relLegend'), color: '#0284c7' },
+              ]}
+            />
+          </div>
+          <ShareChart
+            dates={wDates}
+            series={[
+              {
+                code: t(ENSO_REGION_LABEL_KEYS[region]),
+                name: t('etfShares.enso.weekly.absLegend'),
+                color: '#dc2626',
+                values: wAbs,
+              },
+              {
+                code: `${t(ENSO_REGION_LABEL_KEYS[region])} (R)`,
+                name: t('etfShares.enso.weekly.relLegend'),
+                color: '#0284c7',
+                values: wRel,
+              },
+            ]}
+            emptyText={t('etfShares.enso.weekly.empty')}
+            unitLabel="°C"
+            ariaLabel={t('etfShares.enso.weekly.title')}
+            labelByName
+            valueUnit="°C"
+            valueDigits={2}
+            zeroBased
+            xTickFormat={(date) => date.slice(0, 4)}
+            referenceLines={[
+              { value: 0, label: '0' },
+              { value: 0.5, label: t('etfShares.enso.weekly.refWeak') },
+              { value: 2.0, label: t('etfShares.enso.weekly.refVeryStrong'), color: '#dc2626' },
+            ]}
+          />
+        </div>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 px-4 py-2.5">
+          <span className="h-4 w-1 rounded bg-teal-600" />
+          <h2 className="text-[13px] font-semibold">{t('etfShares.enso.seasonal.title')}</h2>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {t('etfShares.enso.seasonal.badge')}
+          </span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSeasonalFull(false)}
+              className={rangeButtonClass(!seasonalFull)}
+            >
+              {t('etfShares.enso.ranges.last30y')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSeasonalFull(true)}
+              className={rangeButtonClass(seasonalFull)}
+            >
+              {t('etfShares.enso.ranges.all')}
+            </button>
+          </div>
+        </div>
+        <div className="px-2 pb-2 pt-3 md:px-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-[11px] text-muted-foreground/80">{t('etfShares.enso.seasonal.hint')}</p>
+            <ChartLegend
+              items={[
+                { code: 'oni', name: t('etfShares.enso.seasonal.oniLegend'), color: '#dc2626' },
+                { code: 'roni', name: t('etfShares.enso.seasonal.roniLegend'), color: '#0d9488', dashed: true },
+              ]}
+            />
+          </div>
+          <ShareChart
+            dates={sLabels}
+            series={[
+              {
+                code: 'ONI',
+                name: t('etfShares.enso.seasonal.oniLegend'),
+                color: '#dc2626',
+                values: sOni,
+              },
+              {
+                code: 'RONI',
+                name: t('etfShares.enso.seasonal.roniLegend'),
+                color: '#0d9488',
+                values: sRoni,
+                dashed: true,
+              },
+            ]}
+            emptyText={t('etfShares.enso.seasonal.empty')}
+            unitLabel="°C"
+            ariaLabel={t('etfShares.enso.seasonal.title')}
+            labelByName
+            valueUnit="°C"
+            valueDigits={2}
+            zeroBased
+            xTickFormat={(date) => date.slice(-4)}
+            referenceLines={[
+              { value: 0, label: '0' },
+              { value: 0.5, label: '+0.5' },
+              { value: -0.5, label: '-0.5' },
+              { value: 2.0, label: '+2.0', color: '#dc2626' },
+            ]}
+          />
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-4 w-1 rounded bg-indigo-600" />
+          <h2 className="text-[13px] font-semibold">{t('etfShares.enso.atmosphere.title')}</h2>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {t('etfShares.enso.atmosphere.badge')}
+          </span>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-2">
+          <div className="card overflow-hidden">
+            <div className="border-b border-border/60 px-4 py-2.5 text-[12px] font-medium">
+              {t('etfShares.enso.atmosphere.soiTitle')}
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              <ShareChart
+                dates={enso.atmosphere.soi_dates}
+                series={[
+                  {
+                    code: 'SOI',
+                    name: 'SOI',
+                    color: '#2563eb',
+                    values: enso.atmosphere.soi,
+                  },
+                ]}
+                emptyText={t('etfShares.enso.atmosphere.empty')}
+                unitLabel="SOI"
+                ariaLabel={t('etfShares.enso.atmosphere.soiTitle')}
+                labelByName
+                valueDigits={2}
+                zeroBased
+                xTickFormat={(date) => date.slice(0, 4)}
+                referenceLines={[{ value: 0, label: '0' }]}
+              />
+              <p className="px-1 pb-1 text-[11px] text-muted-foreground/80">
+                {t('etfShares.enso.atmosphere.soiHint')}
+              </p>
+            </div>
+          </div>
+          <div className="card overflow-hidden">
+            <div className="border-b border-border/60 px-4 py-2.5 text-[12px] font-medium">
+              {t('etfShares.enso.atmosphere.olrTitle')}
+            </div>
+            <div className="px-2 pb-2 pt-3 md:px-4">
+              <ShareChart
+                dates={enso.atmosphere.olr_dates}
+                series={[
+                  {
+                    code: 'OLR',
+                    name: 'OLR',
+                    color: '#7c3aed',
+                    values: enso.atmosphere.olr,
+                  },
+                ]}
+                emptyText={t('etfShares.enso.atmosphere.empty')}
+                unitLabel="W/m²"
+                ariaLabel={t('etfShares.enso.atmosphere.olrTitle')}
+                labelByName
+                valueUnit="W/m²"
+                valueDigits={1}
+                zeroBased
+                xTickFormat={(date) => date.slice(0, 4)}
+                referenceLines={[{ value: 0, label: '0' }]}
+              />
+              <p className="px-1 pb-1 text-[11px] text-muted-foreground/80">
+                {t('etfShares.enso.atmosphere.olrHint')}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card px-4 py-3">
+        <div className="text-[11px] font-medium text-muted-foreground">
+          {t('etfShares.enso.sourcesTitle')}
+        </div>
+        <ul className="mt-2 grid gap-x-6 gap-y-1 text-[11px] text-muted-foreground/80 md:grid-cols-2">
+          {(data.sources ?? []).map((source) => (
+            <li key={source.id} className="flex flex-wrap items-center gap-x-1.5">
+              <a
+                href={source.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-foreground/90 hover:text-primary hover:underline"
+              >
+                {source.name}
+              </a>
+              <span>· {source.cadence}</span>
+              {source.start && <span>· {t('etfShares.enso.since', { date: source.start })}</span>}
+              {source.latest && <span>· {t('etfShares.enso.latest', { date: source.latest })}</span>}
+              {!source.latest && <span>· {t('etfShares.enso.noSourceData')}</span>}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground/80">
+          {t('etfShares.enso.caveat')}
+        </p>
+      </section>
+    </div>
+  )
+}
+
 function GoldReservesDashboard({ data }: { data: MetricsPayload }) {
   const { t } = useTranslation('configuration')
   const holdings = data.series.holdings ?? []
@@ -8792,6 +9254,7 @@ function EtfSharesPage() {
   const isScfiGroup = activeGroup?.id === 'scfi'
   const isHydropowerGroup = activeGroup?.id === 'hydropower'
   const isHogCycleGroup = activeGroup?.id === 'hogCycle'
+  const isEnsoGroup = activeGroup?.id === 'enso'
   const isDividendYieldGroup = activeGroup?.id === 'dividendYield'
   const isSectorDividendYieldGroup = activeGroup?.id === 'sectorDividendYield'
   const isDividendWatchGroup = activeGroup?.id === 'dividendWatch'
@@ -8855,6 +9318,8 @@ function EtfSharesPage() {
                   ? t('etfShares.threeGorges.title')
                   : isHogCycleGroup
                     ? t('etfShares.hogCycle.title')
+                    : isEnsoGroup
+                      ? t('etfShares.enso.title')
                   : isMarginGroup
                     ? t('etfShares.margin.title')
                     : t('etfShares.title')
@@ -8912,6 +9377,8 @@ function EtfSharesPage() {
                   ? t('etfShares.threeGorges.badge')
                   : isHogCycleGroup
                     ? t('etfShares.hogCycle.badge')
+                    : isEnsoGroup
+                      ? t('etfShares.enso.badge')
                   : isMarginGroup
                     ? t('etfShares.margin.badge')
                     : t('etfShares.badge')
@@ -8975,6 +9442,8 @@ function EtfSharesPage() {
                   ? t('etfShares.threeGorges.subtitle')
                   : isHogCycleGroup
                     ? t('etfShares.hogCycle.subtitle')
+                    : isEnsoGroup
+                      ? t('etfShares.enso.subtitle')
                   : isMarginGroup
                     ? t('etfShares.margin.subtitle')
                     : t('etfShares.subtitle')
@@ -9024,6 +9493,8 @@ function EtfSharesPage() {
                   ? t('etfShares.threeGorges.loading')
                   : isHogCycleGroup
                     ? t('etfShares.hogCycle.loading')
+                    : isEnsoGroup
+                      ? t('etfShares.enso.loading')
                   : isMarginGroup
                     ? t('etfShares.margin.loading')
                     : t('etfShares.loading')
@@ -9069,6 +9540,8 @@ function EtfSharesPage() {
                   ? t('etfShares.threeGorges.noData')
                   : isHogCycleGroup
                     ? t('etfShares.hogCycle.noData')
+                    : isEnsoGroup
+                      ? t('etfShares.enso.noData')
                   : isMarginGroup
                     ? t('etfShares.margin.noData')
                     : t('etfShares.errors.noData')
@@ -9273,6 +9746,11 @@ function EtfSharesPage() {
       ? t('etfShares.dividendWatch.updatedCount', {
           count: watchPayload.rows.length,
         })
+      : isEnsoGroup && metricsCurve
+      ? t('etfShares.enso.updatedCount', {
+          weeks: metricsCurve.enso?.weekly.dates.length ?? 0,
+          seasons: metricsCurve.enso?.seasonal.labels.length ?? 0,
+        })
       : curve && 'dates' in curve && curve.dates.length > 0
       ? isCoalGroup
         ? t('etfShares.coal.updatedCount', { count: curve.coverage.trading_days })
@@ -9388,6 +9866,7 @@ function EtfSharesPage() {
                 !isScfiGroup &&
                 !isHydropowerGroup &&
                 !isHogCycleGroup &&
+                !isEnsoGroup &&
                 !isCashOptionGroup &&
                 !isBuybackGroup && (
                 <Select
@@ -9674,6 +10153,8 @@ function EtfSharesPage() {
             </div>
           ) : isHogCycleGroup && metricsCurve ? (
             <HogCycleDashboard data={metricsCurve} />
+          ) : isEnsoGroup && metricsCurve ? (
+            <EnsoDashboard data={metricsCurve} />
           ) : isDividendYieldGroup && metricsCurve ? (
             <DividendYieldDashboard data={metricsCurve} />
           ) : isSectorDividendYieldGroup && metricsCurve ? (
