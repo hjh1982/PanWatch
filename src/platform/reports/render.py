@@ -22,17 +22,29 @@ h1 { margin: 0 0 4px; font-size: 24px; line-height: 1.3; }
 .callout .muted { color: #646a73; font-size: 12px; }
 section { margin: 0 0 26px; }
 h2 { margin: 0 0 10px; font-size: 17px; line-height: 1.4; }
+.twrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  border-radius: 8px; margin: 0 0 10px; }
 table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden;
-  box-shadow: 0 1px 2px rgba(31, 35, 41, .06); }
+  box-shadow: 0 1px 2px rgba(31, 35, 41, .06); margin: 0 0 10px; }
+.twrap table { margin: 0; }
 th, td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #eef0f3; }
 th { background: #f7f8fa; font-size: 12px; color: #646a73; font-weight: 600; white-space: nowrap; }
 td:first-child { width: 34%; font-weight: 600; word-break: break-word; }
 td.when { width: 17%; font-weight: 500; color: #646a73; white-space: nowrap; }
 td.company { width: 22%; font-weight: 600; word-break: break-word; }
+table.plain td:first-child { width: auto; white-space: nowrap; }
+table.plain td.when { width: auto; white-space: nowrap; }
+table.dense th, table.dense td { font-size: 12.5px; padding: 8px 9px; }
+td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.up { color: #d4380d; font-weight: 600; }
+td.down { color: #0b8a3e; font-weight: 600; }
+h3.sub { margin: 14px 0 8px; font-size: 14px; color: #3c4048; }
+.chart { display: block; width: 100%; height: auto; background: #fff; border-radius: 8px;
+  padding: 8px 6px 4px; box-shadow: 0 1px 2px rgba(31, 35, 41, .06); margin: 0 0 10px; }
 td a { color: #072f9a; text-decoration: none; }
 td a:hover { text-decoration: underline; }
 tr:last-child td { border-bottom: none; }
-.badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px;
+.badge { display: inline-block; white-space: nowrap; margin-left: 6px; padding: 0 6px; border-radius: 4px;
   font-size: 11px; font-weight: 600; vertical-align: 1px; background: #fff1e8; color: #d4380d; }
 .badge.lv3 { background: #ffece8; color: #cf1322; }
 section p { margin: 0 0 8px; }
@@ -43,7 +55,9 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e5e6eb;
   h1 { font-size: 21px; }
   th, td { padding: 8px 9px; }
   td:first-child { width: 30%; }
-  td.when { width: 20%; white-space: normal; }
+  table.plain td:first-child { width: auto; white-space: nowrap; }
+  td.when { width: 20%; white-space: nowrap; }
+  table.plain td.when { width: auto; }
   td.company { width: 24%; }
 }
 @media (prefers-color-scheme: dark) {
@@ -52,6 +66,10 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #e5e6eb;
   th { background: #26272c; color: #a6a9b1; }
   th, td { border-bottom-color: #2b2c31; }
   td.when { color: #9a9da6; }
+  td.up { color: #ff7a66; }
+  td.down { color: #4ade80; }
+  h3.sub { color: #d0d3d8; }
+  .chart { background: #1f2024; }
   td a { color: #7aa2ff; }
   .callout { background: #1c2a45; border-left-color: #6c93ff; }
   .callout .muted, .meta, .kicker, footer { color: #9a9da6; }
@@ -82,22 +100,95 @@ def _cell_html(cell: dict[str, Any]) -> str:
     return text
 
 
+def _table_html(table: dict[str, Any]) -> str:
+    if not table or not table.get("rows"):
+        return ""
+    tclass = str(table.get("class") or "").strip()
+    parts = ["<div class=\"twrap\"><table%s><thead><tr>" % (' class="%s"' % _esc(tclass) if tclass else "")]
+    parts.extend("<th>%s</th>" % _esc(header) for header in table.get("headers") or [])
+    parts.append("</tr></thead><tbody>")
+    for row in table["rows"]:
+        parts.append("<tr>")
+        for cell in row:
+            css = str(cell.get("class") or "").strip()
+            parts.append("<td%s>%s</td>" % (' class="%s"' % _esc(css) if css else "", _cell_html(cell)))
+        parts.append("</tr>")
+    parts.append("</tbody></table></div>")
+    return "".join(parts)
+
+
+def _curve_svg(curve: Any) -> str:
+    """组合 vs 基准归一化曲线（纯数值与日期标签拼装，无外部输入 HTML）。"""
+    points: list[tuple[str, float, float]] = []
+    for item in curve or []:
+        try:
+            p = float(item["portfolio"])
+            b = float(item["benchmark"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        points.append((str(item.get("date") or "")[5:10], p, b))
+    if len(points) < 2:
+        return ""
+    width, height = 680, 190
+    left, right, top, bottom = 20, 24, 28, 26
+    vals = [v for _, p, b in points for v in (p, b)] + [100.0]
+    vmin, vmax = min(vals), max(vals)
+    pad = max((vmax - vmin) * 0.15, 0.5)
+    lo, hi = vmin - pad, vmax + pad
+    span = hi - lo
+
+    def xy(i: int, v: float) -> str:
+        x = left + i * (width - left - right) / (len(points) - 1)
+        y = top + (hi - v) * (height - top - bottom) / span
+        return "%.1f,%.1f" % (x, y)
+
+    p_pts = " ".join(xy(i, p) for i, (_, p, _) in enumerate(points))
+    b_pts = " ".join(xy(i, b) for i, (_, _, b) in enumerate(points))
+    y100 = xy(0, 100.0).split(",")[1]
+    last_date, last_p, last_b = points[-1]
+    mid_date = points[len(points) // 2][0]
+    p_label = "组合 %.2f" % last_p
+    b_label = "基准 %.2f" % last_b
+    return (
+        '<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="本周组合与基准归一化净值">'
+        '<line x1="%d" y1="%s" x2="%d" y2="%s" stroke="#b8bec8" stroke-dasharray="4 4" stroke-width="1"/>'
+        '<polyline fill="none" stroke="#3370ff" stroke-width="2.2" points="%s"/>'
+        '<polyline fill="none" stroke="#fa8c16" stroke-width="2" points="%s"/>'
+        '<circle cx="16" cy="11" r="4" fill="#3370ff"/><text x="24" y="15" font-size="12" fill="currentColor">%s</text>'
+        '<circle cx="166" cy="11" r="4" fill="#fa8c16"/><text x="174" y="15" font-size="12" fill="currentColor">%s</text>'
+        '<text x="%d" y="%d" font-size="11" fill="currentColor" opacity="0.6">%s</text>'
+        '<text x="%d" y="%d" font-size="11" fill="currentColor" opacity="0.6" text-anchor="middle">%s</text>'
+        '<text x="%d" y="%d" font-size="11" fill="currentColor" opacity="0.6" text-anchor="end">%s</text>'
+        "</svg>"
+    ) % (
+        width, height,
+        left, y100, width - right, y100,
+        p_pts, b_pts,
+        _esc(p_label), _esc(b_label),
+        left, height - 8, _esc(points[0][0]),
+        (left + width - right) // 2, height - 8, _esc(mid_date),
+        width - right, height - 8, _esc(last_date),
+    )
+
+
 def _section_html(section: dict[str, Any]) -> str:
     parts = ["<section>"]
     if section.get("heading"):
         parts.append("<h2>%s</h2>" % _esc(section["heading"]))
-    table = section.get("table")
-    if table and table.get("rows"):
-        parts.append("<table><thead><tr>")
-        parts.extend("<th>%s</th>" % _esc(header) for header in table.get("headers") or [])
-        parts.append("</tr></thead><tbody>")
-        for row in table["rows"]:
-            parts.append("<tr>")
-            for cell in row:
-                css = str(cell.get("class") or "").strip()
-                parts.append("<td%s>%s</td>" % (' class="%s"' % _esc(css) if css else "", _cell_html(cell)))
-            parts.append("</tr>")
-        parts.append("</tbody></table>")
+    if section.get("summary_box"):
+        parts.append(
+            '<div class="callout"><p class="lead">数据小结</p><p>%s</p></div>'
+            % _esc(section["summary_box"])
+        )
+    for paragraph in section.get("paragraphs_before") or []:
+        parts.append("<p>%s</p>" % _esc(paragraph))
+    parts.append(_table_html(section.get("table")))
+    if section.get("curve"):
+        parts.append(_curve_svg(section.get("curve")))
+    for item in section.get("tables") or []:
+        if item.get("subheading"):
+            parts.append("<h3 class=\"sub\">%s</h3>" % _esc(item["subheading"]))
+        parts.append(_table_html(item.get("table") or item))
     for paragraph in section.get("paragraphs") or []:
         parts.append("<p>%s</p>" % _esc(paragraph))
     parts.append("</section>")

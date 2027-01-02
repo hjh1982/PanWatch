@@ -105,10 +105,94 @@ def test_monthly_series_falls_back_to_latest_period(monkeypatch):
         },
     )
     data = statistics_weekly.collect(_NoopDB(), WEEK_START, WEEK_END)
-    row = next(r for r in data["rows"] if r["label"] == "动力煤长协价 5500")
+    assert all(r["label"] != "动力煤长协价 5500" for r in data["rows"])
+    row = next(r for r in data["low_rows"] if r["label"] == "动力煤长协价 5500")
     assert row["value_text"] == "728 元/吨"
     assert row["change_text"] == "-2（-0.3%）"
     assert row["as_of"] == "2026-12"
+    assert row["change_label"] == "较上期"
+    assert row["low_freq"] is True
+
+
+def test_hog_uses_daily_price_ratio_and_quarterly_sow(monkeypatch):
+    """生猪出场价与猪粮比取日度序列算周变化，能繁母猪取季度序列进「较上期」。"""
+    _fake_loader(
+        monkeypatch,
+        {
+            "hogCycle": {
+                "dates": ["2026-10-31", "2026-11-30"],
+                "series": {"hog_price": [11.5, 10.45], "sow": [None, None]},
+                "daily": {
+                    "dates": ["2026-12-18", "2026-12-22", "2026-12-25"],
+                    "hog_price": [11.0, 11.2, 11.5],
+                    "ratio": [5.5, 5.6, 5.75],
+                },
+                "quarterly": {
+                    "dates": ["2026-06-30", "2026-09-30"],
+                    "sow": [4040.0, 4035.0],
+                },
+            }
+        },
+    )
+    data = statistics_weekly.collect(_NoopDB(), WEEK_START, WEEK_END)
+    rows = {row["label"]: row for row in data["rows"]}
+    low = {row["label"]: row for row in data["low_rows"]}
+    assert rows["生猪出场价"]["value_text"] == "11.50 元/公斤"
+    assert rows["生猪出场价"]["change_text"].startswith("+0.5")
+    assert rows["生猪出场价"]["as_of"] == "2026-12-25"
+    assert rows["猪粮比"]["change_label"] == "周变化"
+    assert "能繁母猪存栏" not in rows
+    assert low["能繁母猪存栏"]["value_text"] == "4,035 万头"
+    assert low["能繁母猪存栏"]["as_of"] == "2026-09-30"
+    assert low["能繁母猪存栏"]["change_label"] == "较上期"
+    assert low["能繁母猪存栏"]["change_text"].startswith("-5")
+
+
+def test_stale_weekly_indicator_goes_to_low_rows(monkeypatch):
+    """周度指标若本周无更新（断更/滞后），归入 low_rows 标「较上期」，不冒充周变化。"""
+    _fake_loader(
+        monkeypatch,
+        {
+            "coalPrice": _payload(
+                ["2026-12-11", "2026-12-18"],
+                {"cci_5500": [755.0, 760.0]},
+            ),
+            "aluminum": _payload(
+                ["2026-12-18", "2026-12-25"],
+                {"a00_avg": [19700.0, 19800.0]},
+            ),
+        },
+    )
+    data = statistics_weekly.collect(_NoopDB(), WEEK_START, WEEK_END)
+    rows = {row["label"]: row for row in data["rows"]}
+    low = {row["label"]: row for row in data["low_rows"]}
+    assert "CCI5500 动力煤现货" not in rows
+    stale = low["CCI5500 动力煤现货"]
+    assert stale["as_of"] == "2026-12-18"
+    assert stale["change_label"] == "较上期"
+    assert stale["change_text"].startswith("+5")
+    assert rows["A00 铝现货"]["change_label"] == "周变化"
+
+
+def test_flows_compare_last_point_in_week_with_base(monkeypatch):
+    """ETF 份额周变化用本周窗口内最后一点与上周最后一点，不用窗口外 latest 快照。"""
+    _fake_loader(
+        monkeypatch,
+        {
+            "hs300": _payload(
+                ["2026-12-18", "2026-12-24", "2026-12-26"],
+                {},
+                funds=[{
+                    "code": "510300", "name": "沪深300ETF",
+                    "latest": 999.0, "delta": 1.0,
+                    "values": [100.0, 112.0, 999.0],
+                }],
+            )
+        },
+    )
+    data = statistics_weekly.collect(_NoopDB(), WEEK_START, WEEK_END)
+    assert data["flows"][0]["change_yi"] == 12.0
+    assert data["flows"][0]["as_of"] == "2026-12-24"
 
 
 def test_flow_summary_and_grouping():
@@ -154,3 +238,46 @@ class _NoopDB:
 def test_fmt_value_handles_none(digits):
     assert statistics_weekly._fmt_value(None, digits) == statistics_weekly.NO_DATA
     assert statistics_weekly._fmt_change(None, None, digits, False) == "—"
+
+
+def test_summary_text_summarizes_flows_themes_low_and_missing():
+    data = {
+        "flows": [
+            {"label": "大盘宽基", "change_yi": -12.3},
+            {"label": "红利", "change_yi": 4.1},
+            {"label": "有色", "change_yi": None},
+        ],
+        "flow_total_yi": -8.2,
+        "rows": [
+            {"label": "CCI5500 动力煤现货", "delta": 8.0, "change_text": "+8（+1.1%）", "delta_pct": 1.05},
+            {"label": "喷吹煤·晋城", "delta": 0.0, "change_text": "持平", "delta_pct": 0.0},
+            {"label": "A00 铝现货", "delta": 420.0, "change_text": "+420（+1.9%）", "delta_pct": 1.95},
+            {"label": "生猪出场价", "delta": 0.32, "change_text": "+0.32（+2.8%）", "delta_pct": 2.83},
+            {"label": "猪粮比", "delta": 0.14, "change_text": "+0.14（+2.7%）", "delta_pct": 2.7},
+            {"label": "A股股息率-10Y国债", "delta": -0.08, "change_text": "-0.08 个百分点", "delta_pct": None},
+        ],
+        "low_rows": [
+            {"label": "动力煤长协价 5500", "change_text": "+10（+1.5%）", "delta_pct": 1.46},
+            {"label": "能繁母猪存栏", "change_text": "-5（-0.1%）", "delta_pct": -0.12},
+        ],
+        "missing": ["三峡入库流量"],
+    }
+    text = statistics_weekly.summary_text(data)
+    assert "ETF 份额合计净赎回 8.2 亿份（大盘宽基流出 12.3 亿份，红利流入 4.1 亿份）" in text
+    assert "煤炭偏强（CCI5500 +1.1%、喷吹煤 持平）" in text or "煤炭偏强" in text
+    assert "A00 铝 +1.9%" in text
+    assert "生猪上行" not in text and "生猪偏强（生猪出场价 +2.8%、猪粮比 +2.7%）" in text
+    assert "股息率-国债利差 -0.08 个百分点" in text
+    assert "另有 2 项月度/季度或本周未更新指标" in text
+    assert "长协价 +1.5%" in text and "能繁母猪 -0.1%" in text
+    assert "三峡入库流量本次缺失" in text
+
+
+def test_summary_text_empty_and_no_change_cases():
+    assert statistics_weekly.summary_text({}) == ""
+    assert statistics_weekly.summary_text(None) == ""
+    flat = statistics_weekly.summary_text({
+        "flows": [], "flow_total_yi": None,
+        "rows": [{"label": "SCFI 综合指数", "delta": 0.0, "change_text": "持平"}],
+    })
+    assert "运价持平" in flat

@@ -80,6 +80,12 @@ def _sample_data() -> dict:
                 "excess_return": 0.7,
                 "benchmark_label": "沪深300",
                 "excluded": ["AAPL"],
+                "curve": [
+                    {"date": "2026-12-21", "portfolio": 100.0, "benchmark": 100.0},
+                    {"date": "2026-12-22", "portfolio": 100.6, "benchmark": 100.3},
+                    {"date": "2026-12-23", "portfolio": 100.2, "benchmark": 100.5},
+                    {"date": "2026-12-25", "portfolio": 101.5, "benchmark": 100.8},
+                ],
             },
             "attribution": [
                 {"symbol": "000001", "name": "平安银行", "return_pct": 4.2, "weight_pct": 30.0, "contribution_pct": 1.26},
@@ -136,6 +142,16 @@ def _sample_data() -> dict:
                     "change_text": "-300（-2.6%）",
                     "as_of": "2026-12-25",
                     "delta": -300.0,
+                },
+            ],
+            "low_rows": [
+                {
+                    "label": "动力煤长协价 5500",
+                    "value_text": "728 元/吨",
+                    "change_text": "-2（-0.3%）",
+                    "as_of": "2026-12",
+                    "delta": -2.0,
+                    "change_label": "较上期",
                 },
             ],
             "missing": ["能繁母猪存栏"],
@@ -281,8 +297,23 @@ def test_collect_next_week_filters_events_to_next_week(monkeypatch):
     )
     out = wr._collect_next_week(datetime.date(2026, 12, 28), datetime.date(2027, 1, 3))
     assert [event["date"] for event in out["next_week_events"]] == ["2026-12-28", "2026-12-29"]
+    assert out["next_week_events_error"] is False
     assert "2026-12-28" in out["next_week_trading_days"]
     assert "2027-01-02" not in out["next_week_trading_days"]
+
+
+def test_collect_next_week_flags_error_on_failure(monkeypatch):
+    """下周事件采集异常时显式标记 next_week_events_error，区分真无事件与取数失败。"""
+    monkeypatch.setattr(wr, "_today", lambda: datetime.date(2026, 12, 25))
+    monkeypatch.setattr(wr, "SessionLocal", lambda: SimpleNamespace(close=lambda: None))
+
+    def boom(db, today=None):
+        raise RuntimeError("calendar down")
+
+    monkeypatch.setattr(wr.upcoming_events, "collect_portfolio_events", boom)
+    out = wr._collect_next_week(datetime.date(2026, 12, 28), datetime.date(2027, 1, 3))
+    assert out["next_week_events"] == []
+    assert out["next_week_events_error"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -304,22 +335,23 @@ def test_render_text_has_six_fixed_sections_and_formatting():
     positions = [text.index(heading) for heading in headings]
     assert positions == sorted(positions)
     assert "本周上证指数最强 +1.2%、深证成指最弱 -0.5%，分化 1.7 个百分点" in text
-    assert "周五领涨行业：半导体、军工" in text
+    assert "本周领涨行业：半导体、军工" in text
     assert "两市成交额：12,346 亿元" in text
     assert "· 上证指数：+1.23%" in text
     assert "· 深证成指：-0.50%" in text
     assert "· 创业板指：暂无数据" in text
-    assert "本周收益（含现金总资产 TWR）：+1.50%" in text
+    assert "本周组合回溯收益：+1.50%" in text
     assert "沪深300 同期：+0.80%" in text
     assert "超额收益：+0.70%" in text
     assert "贡献前三：平安银行 +1.26%（权重 30.0%，涨跌 +4.20%）、万科A +0.05%" in text
     assert "拖累前三：浦发银行 -0.42%（权重 20.0%，涨跌 -2.10%）、招商银行 -0.12%" in text
     assert "被剔除持仓（数据不足）：AAPL" in text
-    assert "识别到 1 组（同账户同标的同日买卖）" in text
+    assert "识别到 1 组（同账户同标的同日买卖" in text
     assert "平安银行 100股 @10.00 金额 1,000.00 手续费 5.00【做T】" in text
     assert "备注：做T卖出" in text
     assert "2026-12-29 平安银行（000001）：分红登记（每10股派1元）" in text
-    assert "平安银行（000001）：现价 11.20 / 成本 10.00 / 浮盈 +12.00%" in text
+    assert "平安银行（000001）：现价 11.20 / 摊薄成本 10.00 / 浮盈 +12.00%" in text
+    assert "操作跟踪：" in text
     assert "数据截至 2026-12-25" in text
 
 
@@ -329,7 +361,7 @@ def test_statistics_section_lists_indicators_and_missing():
     text = weekly_page.render_weekly_text(data)
     assert "**四、统计数据周度回顾**" in text
     assert (
-        "· ETF 份额周变化：大盘宽基 +12.3 亿份、中小盘 -4.5 亿份；合计 +7.8 亿份"
+        "· ETF 份额周变化（跟踪分组口径）：大盘宽基 +12.3 亿份、中小盘 -4.5 亿份；合计 +7.8 亿份"
         in text
     )
     assert (
@@ -344,26 +376,31 @@ def test_statistics_section_lists_indicators_and_missing():
     assert stat["table"]["headers"] == ["指标", "最新值", "周变化", "数据日期"]
     assert stat["table"]["rows"][0][0]["text"] == "CCI5500 动力煤现货"
     assert stat["table"]["rows"][0][1]["text"] == "760 元/吨"
-    assert stat["paragraphs"][0].startswith("ETF 份额周变化：")
-    assert stat["paragraphs"][1] == "本次缺失：能繁母猪存栏"
+    assert stat["table"]["rows"][0][2]["class"] == "num up"
+    assert stat["table"]["rows"][1][2]["class"] == "num down"
+    assert stat["paragraphs_before"][0].startswith("ETF 份额周变化（跟踪分组口径）：")
+    assert stat["paragraphs"][0] == "本次缺失：能繁母猪存栏"
+    assert "较上期" in stat["tables"][0]["subheading"]
+    assert stat["tables"][0]["table"]["rows"][0][0]["text"] == "动力煤长协价 5500"
 
 
 def test_statistics_section_marks_no_data_when_empty():
     """统计数据为空时写「暂无数据」，不编造指标。"""
     text = weekly_page.render_weekly_text(_empty_data())
-    assert "· ETF 份额周变化：暂无数据" in text
-    assert "· 行业与资金指标：暂无数据" in text
+    assert "· ETF 份额周变化（跟踪分组口径）：暂无数据" in text
+    assert "· 行业与资金周度指标：暂无数据" in text
 
 
 def test_render_text_marks_missing_data_without_fabrication():
-    """无账户、无持仓、无操作、无事件时明确写「暂无数据」，不编造数值。"""
+    """无账户、无持仓、无操作、无事件时明确写「暂无数据」或明确无事件说明，不编造数值。"""
     data = _empty_data()
     text = weekly_page.render_weekly_text(data)
     assert "· 账户/持仓：暂无数据" in text
     assert "· 流水：本周无买卖记录" in text
     assert "· 做T：未识别到做T" in text
-    assert "· 持仓事件：暂无数据" in text
-    assert "· 重点持仓价位：暂无数据" in text
+    assert "· 持仓事件：下周暂无已知的持仓分红、解禁或财报事件" in text
+    assert "· 当前持仓概览：暂无数据" in text
+    assert "· 操作跟踪：本周无买卖操作" in text
     assert "· 上证指数：暂无数据" in text
     assert "· 领涨行业：暂无数据" in text
     assert "· 两市成交额：暂无数据" in text
@@ -371,7 +408,7 @@ def test_render_text_marks_missing_data_without_fabrication():
 
 
 def test_build_sections_returns_six_sections_with_tables():
-    """结构化分区为六段，操作回顾带流水表并给做T行加徽标。"""
+    """结构化分区为六段：一句话不重复、持仓表在第二区、交易紧凑表带做T徽标与分标的表、第五区只放事件与跟踪。"""
     sections = weekly_page.build_weekly_sections(_sample_data())
     assert [section["heading"] for section in sections] == [
         "一、本周市场一句话",
@@ -382,30 +419,47 @@ def test_build_sections_returns_six_sections_with_tables():
         "六、风险提示",
     ]
     assert sections[0]["table"]["headers"] == ["项目", "数值", "说明"]
+    assert all(row[0]["text"] != "一句话" for row in sections[0]["table"]["rows"])
+    assert sections[0]["table"]["rows"][1][1]["class"] == "num up"
+    assert sections[0]["table"]["rows"][2][1]["class"] == "num down"
+
     assert sections[1]["table"]["headers"] == ["项目", "数值/内容"]
-    assert sections[2]["paragraphs"][0].startswith("汇总：买入金额 1,000.00 元")
+    assert len(sections[1]["curve"]) == 4
+    hold_table = sections[1]["tables"][0]["table"]
+    assert hold_table["headers"] == ["标的", "现价", "摊薄成本", "浮盈"]
+
+    assert sections[2]["paragraphs_before"][0].startswith("汇总：买入金额 1,000.00 元")
+    assert "资金净回笼 50.00" in sections[2]["paragraphs_before"][0]
     txn_table = sections[2]["table"]
-    assert txn_table["headers"] == ["时间", "账户", "标的", "方向", "数量", "价格", "金额", "手续费", "备注"]
-    assert txn_table["rows"][0][0]["text"] == "2026-12-22 10:00"
-    assert txn_table["rows"][0][2]["text"] == "平安银行（000001）"
-    assert txn_table["rows"][0][8]["text"] == "做T"
-    assert txn_table["rows"][1][8]["badge"] == "做T"
-    assert txn_table["rows"][1][8]["text"] == "做T卖出"
-    assert sections[4]["table"]["headers"] == ["类型", "日期/代码", "标的", "内容"]
-    assert sections[4]["table"]["rows"][0][0]["text"] == "交易日"
+    assert txn_table["headers"] == ["时间", "标的", "方向", "数量", "价格", "金额"]
+    assert "dense" in txn_table["class"]
+    assert txn_table["rows"][0][0]["text"] == "12-22 10:00"
+    assert txn_table["rows"][0][1]["text"] == "平安银行（000001）"
+    assert txn_table["rows"][0][2]["class"] == "up" and txn_table["rows"][0][2]["badge"] == "做T"
+    assert txn_table["rows"][1][2]["class"] == "down" and txn_table["rows"][1][2]["badge"] == "做T"
+    assert txn_table["rows"][0][5]["class"] == "num"
+    assert sections[2]["tables"][0]["subheading"].startswith("分标的买卖汇总")
+    assert sections[2]["tables"][0]["table"]["rows"][0][3]["text"] == "0股"
+
+    assert sections[4]["table"]["headers"] == ["类型", "日期 / 标的", "内容"]
     watch_types = [row[0]["text"] for row in sections[4]["table"]["rows"]]
-    assert watch_types.count("事件") == 1 and watch_types.count("持仓") == 1
+    assert watch_types.count("事件") == 1 and watch_types.count("操作跟踪") == 1
+    assert "持仓" not in watch_types and "交易日" not in watch_types
+    assert "下周 A 股交易日：" in sections[4]["paragraphs_before"][0]
+    assert "现价 11.20" in sections[4]["table"]["rows"][1][2]["text"]
     assert len(sections[5]["paragraphs"]) == 3
 
 
 def test_build_sections_missing_data_cells_show_no_data():
-    """空数据分区表格保留占位行并写「暂无数据」。"""
+    """空数据分区表格保留占位行并写明状态。"""
     sections = weekly_page.build_weekly_sections(_empty_data())
     assert sections[1]["table"]["rows"] == [[{"text": "账户/持仓"}, {"text": "暂无数据"}]]
     watch_rows = sections[4]["table"]["rows"]
-    assert all(row[-1]["text"] == "暂无数据" for row in watch_rows)
-    assert sections[2]["paragraphs"][0] == "本周无买卖记录"
-    assert sections[2]["paragraphs"][1] == "做T：未识别到做T"
+    assert all(str(row[-1]["text"]).strip() for row in watch_rows)
+    assert "下周暂无已知" in watch_rows[0][-1]["text"]
+    assert watch_rows[-1][-1]["text"] == "本周无买卖操作"
+    assert sections[2]["paragraphs_before"][0] == "本周无买卖记录"
+    assert sections[2]["paragraphs_before"][1] == "做T：未识别到做T"
 
 
 def test_collect_transactions_detects_t_trades_by_account_stock_day(tmp_path, monkeypatch):
@@ -453,14 +507,69 @@ def test_collect_transactions_detects_t_trades_by_account_stock_day(tmp_path, mo
     assert [row["t_trade"] for row in txns] == [True, False, True, False]
     assert txns[0]["side_label"] == "买入" and txns[2]["side_label"] == "卖出"
     assert txns[2]["realized_pnl"] == 45.0
+    # naive traded_at 按 UTC 转北京时间展示（+8 小时）
+    assert txns[0]["traded_at"] == "2026-12-22 18:00"
+    assert txns[0]["traded_date"] == "2026-12-22"
     summary = out["transaction_summary"]
     assert summary == {
         "buy_amount": 2000.0,
         "sell_amount": 2070.0,
+        "net_cash_flow": 70.0,
         "realized_pnl": 55.0,
         "fee": 20.0,
         "t_trade_groups": 1,
+        "currency": "CNY",
+        "mixed_currency": False,
     }
+    assert len(out["transactions_by_symbol"]) == 2
+
+
+def test_collect_transactions_utc_boundary_and_by_symbol(tmp_path, monkeypatch):
+    """UTC 周日傍晚流水对应北京时间周一凌晨，应计入本周并归入周一交易日；同标的汇总正确。"""
+    engine, sessions = _sessions(tmp_path, "tx_tz.db")
+    try:
+        with sessions() as db:
+            acc = Account(name="A", enabled=True)
+            s1 = Stock(symbol="600863", name="华能蒙电", market="CN")
+            s2 = Stock(symbol="00700", name="腾讯控股", market="HK")
+            db.add_all([acc, s1, s2])
+            db.flush()
+            db.add_all([
+                AccountTransaction(
+                    account_id=acc.id, stock_id=s1.id, side="sell", quantity=20000, price=7.9,
+                    amount=158000.0, fee=20.0, realized_pnl=284000.0,
+                    traded_at=datetime.datetime(2026, 12, 27, 17, 0),  # UTC → 北京时间 12-28 01:00
+                ),
+                AccountTransaction(
+                    account_id=acc.id, stock_id=s1.id, side="sell", quantity=5000, price=7.8,
+                    amount=39000.0, fee=5.0, realized_pnl=70000.0,
+                    traded_at=datetime.datetime(2026, 12, 29, 2, 0),  # UTC → 北京时间 12-29 10:00
+                ),
+                AccountTransaction(
+                    account_id=acc.id, stock_id=s2.id, side="buy", quantity=1000, price=380.0,
+                    amount=380000.0, fee=100.0, realized_pnl=None,
+                    traded_at=datetime.datetime(2026, 12, 28, 5, 28),  # UTC → 北京时间 12-28 13:28
+                ),
+            ])
+            db.commit()
+        monkeypatch.setattr(wr, "SessionLocal", sessions)
+        out = wr._collect_transactions(
+            datetime.date(2026, 12, 28), datetime.datetime(2026, 12, 31, 23, 59)
+        )
+    finally:
+        engine.dispose()
+    txns = out["transactions"]
+    assert [t["traded_at"] for t in txns] == ["2026-12-28 01:00", "2026-12-28 13:28", "2026-12-29 10:00"]
+    assert txns[0]["traded_date"] == "2026-12-28"
+    assert txns[1]["currency"] == "HKD"
+    summary = out["transaction_summary"]
+    assert summary["buy_amount"] == 0.0
+    assert summary["sell_amount"] == 197000.0
+    assert summary["net_cash_flow"] == 197000.0
+    assert summary["currency"] == "CNY" and summary["mixed_currency"] is True
+    by_sym = {row["symbol"]: row for row in out["transactions_by_symbol"]}
+    assert by_sym["600863"]["net_qty"] == -25000
+    assert by_sym["00700"]["net_qty"] == 1000 and by_sym["00700"]["currency"] == "HKD"
 
 
 # ---------------------------------------------------------------------------
@@ -560,12 +669,19 @@ def test_send_notification_pushes_bark_with_group_and_page_url(monkeypatch):
         return "http://panwatch.local:8000/reports/abc"
 
     monkeypatch.setattr(wr.weekly_page, "create_weekly_page", fake_page)
-    result = _result(subtitle="本周提要", week_start="2026-12-21", as_of="2026-12-25")
+    result = _result(
+        subtitle="本周提要", week_start="2026-12-21", as_of="2026-12-25",
+        portfolio={"has_accounts": True, "has_holdings": True, "metrics": {
+            "portfolio_return": 2.17, "benchmark_return": 2.13, "excess_return": 0.05,
+        }},
+    )
     out = asyncio.run(wr.WeeklyReportAgent().send_notification(_context(), result))
     assert out == {"success": True}
     assert sent["key"] == "k"
     assert sent["title"] == "【每周周报】12月25日（12.21–12.25）"
-    assert sent["body"] == "查看报告：http://panwatch.local:8000/reports/abc"
+    assert "本周提要" in sent["body"]
+    assert "超额 +0.04%" in sent["body"]
+    assert "查看报告：" not in sent["body"]
     assert sent["subtitle"] == "本周提要"
     assert sent["group"] == "周报"
     assert sent["url"] == "http://panwatch.local:8000/reports/abc"
@@ -628,7 +744,6 @@ def test_run_saves_history_even_without_bark_channel(monkeypatch):
 # ---------------------------------------------------------------------------
 # 5. 调度注册、手动触发与 Agent API
 # ---------------------------------------------------------------------------
-
 def test_catalog_seed_spec_and_global_names():
     """目录种子默认禁用、周五 16:00 批次执行，且标记为全局 Agent。"""
     spec = next(spec for spec in agent_catalog.AGENT_SEED_SPECS if spec.name == "weekly_report")
@@ -961,3 +1076,159 @@ def test_weekly_report_api_flow_history_and_public_page(tmp_path, monkeypatch):
         server.app.dependency_overrides.pop(get_db, None)
         server.app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 7. 本轮修复回归：原币持仓、行情兜底、超额自洽与 HTML 渲染特性
+# ---------------------------------------------------------------------------
+
+def test_to_cn_naive_converts_naive_utc_and_aware():
+    naive_utc = datetime.datetime(2027, 1, 1, 5, 28)
+    aware = datetime.datetime(2027, 1, 1, 5, 28, tzinfo=datetime.timezone.utc)
+    expected = datetime.datetime(2027, 1, 1, 13, 28)
+    assert wr._to_cn_naive(naive_utc) == expected
+    assert wr._to_cn_naive(aware) == expected
+
+
+def test_top_holdings_hk_native_currency_and_negative_cost():
+    accounts = [{
+        "positions": [
+            {
+                "symbol": "00700", "name": "腾讯控股", "market": "HK",
+                "quantity": 1000, "cost_price": 120.0, "current_price": 135.0,
+                "market_value_cny": 135000.0 * 0.92, "exchange_rate": 0.92,
+            },
+            {
+                "symbol": "600863", "name": "华能蒙电", "market": "CN",
+                "quantity": 10000, "cost_price": -11.61, "current_price": 8.0,
+                "market_value_cny": 80000.0, "exchange_rate": None,
+            },
+        ]
+    }]
+    rows = {r["symbol"]: r for r in wr._top_holdings(accounts)}
+    hk = rows["00700"]
+    assert hk["currency"] == "HKD"
+    assert hk["cost_price"] == 120.0  # 港币成本不再折成人民币，与港币现价同口径
+    assert hk["current_price"] == 135.0
+    assert hk["pnl_pct"] == pytest.approx((135 - 120) / 120 * 100, abs=0.01)
+
+    cn = rows["600863"]
+    assert cn["pnl_pct"] is None and cn["cost_price"] == -11.61
+    assert cn["pnl_amount_cny"] > 0
+    line = weekly_page._holding_line(cn)
+    assert "摊薄成本 -11.61" in line and "浮盈金额 +" in line and "暂无数据" not in line
+    text = weekly_page.render_weekly_text(_sample_data() | {"holdings_top": list(rows.values())})
+    assert "HK$135.00" in text and "HK$120.00" in text
+
+
+def _quote_line(sym: str, name: str, stamp: str, amount_wan: float) -> str:
+    fields = ["0"] * 88
+    fields[1] = name
+    fields[30] = stamp
+    fields[37] = str(int(amount_wan))
+    return f'v_{sym}="' + "~".join(fields) + '";'
+
+
+def _kline_text(tsym: str, bars: list[tuple[str, float]]) -> str:
+    import json as _json
+    payload = {"data": {tsym: {"day": [[day, "0", str(close), "0", "0", "0"] for day, close in bars]}}}
+    return "kline_dayqfq=" + _json.dumps(payload)
+
+
+def test_fetch_market_extras_tencent_turnover_and_csi_weekly(monkeypatch):
+    """成交额取腾讯 sh000001+sz399106 且校验行情日期；行业取中证一级周涨跌，普涨时不把上涨写成领跌。"""
+    monkeypatch.setattr(wr, "_today", lambda: datetime.date(2026, 12, 31))
+
+    def fake_get(url, **kwargs):
+        assert kwargs.get("trust_env") is False
+        if "qt.gtimg.cn" in url:
+            return "\n".join([
+                _quote_line("sh000001", "上证指数", "20261231161427", 60412151),
+                _quote_line("sz399106", "深证综指", "20261231161409", 70526047),
+            ])
+        if "ifzq.gtimg.cn" in url:
+            sym = kwargs["params"]["param"].split(",")[0]
+            code = sym[2:]
+            base_pct = wr.CSI_INDUSTRIES.index(next(c for c in wr.CSI_INDUSTRIES if c[0] == code)) + 1
+            return _kline_text(sym, [("2026-12-25", 100.0), ("2026-12-31", 100.0 + base_pct)])
+        raise AssertionError(f"unexpected url {url}")
+
+    monkeypatch.setattr(wr, "market_get", fake_get)
+    extras = wr._fetch_market_extras(datetime.date(2026, 12, 28), datetime.date(2026, 12, 31))
+    assert extras["turnover_yi"] == pytest.approx(6041.2151 + 7052.6047, abs=0.01)
+    assert extras["turnover_as_of"] == "2026-12-31"
+    assert len(extras["leading_industries"]) == 5
+    assert extras["leading_industries"][0]["name"] == "公用事业"
+    assert extras["leading_industries"][0]["pct"] == 10.0
+    assert extras["lagging_industries"] == []  # 全涨时不伪造领跌
+
+
+def test_fetch_turnover_rejects_mismatched_quote_date(monkeypatch):
+    """腾讯行情日期不等于本周最后交易日时不采用，且超 5 天不拿新浪今日值顶替。"""
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if "qt.gtimg.cn" in url:
+            return "\n".join([
+                _quote_line("sh000001", "上证指数", "20261230161427", 50000000),
+                _quote_line("sz399106", "深证综指", "20261230161409", 60000000),
+            ])
+        raise AssertionError("不应请求新浪兜底")
+
+    monkeypatch.setattr(wr, "market_get", fake_get)
+    monkeypatch.setattr(wr, "_today", lambda: datetime.date(2027, 1, 2))
+    value, as_of = wr._fetch_turnover(datetime.date(2026, 12, 25))
+    assert value is None and as_of == ""
+    assert len(calls) == 1
+
+
+def test_collect_portfolio_recomputes_excess_consistently(monkeypatch):
+    monkeypatch.setattr(wr, "SessionLocal", lambda: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(
+        wr.portfolio_accounts, "get_portfolio_summary",
+        lambda **kwargs: {"accounts": [{"positions": [{"symbol": "000001", "market": "CN"}]}], "total": {"total_assets": 1.0}},
+    )
+    monkeypatch.setattr(wr.portfolio_accounts, "_gather_holdings", lambda db: [{"symbol": "000001"}])
+    monkeypatch.setattr(wr.portfolio_accounts, "_enabled_available_funds", lambda db: 0.0)
+    monkeypatch.setattr(
+        wr, "build_portfolio_benchmark",
+        lambda *a, **kw: {"portfolio_return": 2.17, "benchmark_return": 2.13, "excess_return": 0.05},
+    )
+    monkeypatch.setattr(wr, "build_attribution", lambda *a, **kw: [])
+    out = wr._collect_portfolio(6)
+    assert out["portfolio"]["metrics"]["excess_return"] == 0.04
+    labels = dict(weekly_page._portfolio_rows({"portfolio": out["portfolio"]}))
+    assert labels["超额收益"] == "+0.04%"
+
+
+def test_excess_consistency_applied_to_legacy_raw_data():
+    data = _sample_data()
+    data["portfolio"]["metrics"].update({"portfolio_return": 2.17, "benchmark_return": 2.13, "excess_return": 0.05})
+    text = weekly_page.render_weekly_text(data)
+    assert "超额收益：+0.04%" in text
+
+
+def test_render_report_html_wraps_tables_colors_and_svg():
+    from src.platform.reports import render_report_document
+
+    html = render_report_document(
+        kicker="test", title="周报", callout=[{"text": "速览"}],
+        sections=weekly_page.build_weekly_sections(_sample_data()), footer="foot",
+    )
+    assert '<div class="twrap"><table class="plain' in html
+    assert "num up" in html and "num down" in html
+    assert '<svg class="chart"' in html
+    sec3_start = html.index("三、本周操作回顾")
+    p_idx = html.index("汇总：买入金额", sec3_start)
+    table_idx = html.index("<table", sec3_start)
+    assert p_idx < table_idx  # paragraphs_before 渲染在表格之前
+    assert 'badge">做T</span>' in html
+
+
+def test_push_summary_handles_minimal_data():
+    summary = weekly_page.push_summary({"subtitle": "本周提要"})
+    assert summary == "本周提要"
+    rich = weekly_page.push_summary(_sample_data(), "title")
+    assert "本周上证指数最强" in rich
+    assert "生猪出场价" in rich or "组合回溯" in rich
